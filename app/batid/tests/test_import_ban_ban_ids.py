@@ -7,6 +7,7 @@ import batid.tests.helpers as helpers
 from batid.exceptions import BanFileDuplicateBanIdError, BanFileTruncatedError
 from batid.models import Address, Building, City
 from batid.services.imports.import_ban import import_ban_addresses
+from batid.tasks import import_ban
 from django.contrib.gis.geos import Point
 from django.core.cache import cache
 from django.test import TestCase
@@ -720,3 +721,21 @@ class FileChecksTest(ImportBanIdsTestCase):
         obsolete.refresh_from_db()
         self.assertIs(missing.still_exists, True)
         self.assertIs(obsolete.still_exists, False)
+
+
+class ImportBanTaskTest(TestCase):
+    def test_rejected_department_does_not_raise(self):
+        """
+        Input: the import_ban task on a department whose BAN file is rejected
+        (BanFileTruncatedError, then BanFileDuplicateBanIdError).
+        Expected: no exception, so that the next departments of the chain are
+        imported; the task returns the department and the rejection reason.
+        """
+        for error in [
+            BanFileTruncatedError("file truncated"),
+            BanFileDuplicateBanIdError("duplicate BAN ID"),
+        ]:
+            with patch("batid.tasks.import_ban_addresses", side_effect=error):
+                result = import_ban({"dpt": "04"})
+
+            self.assertEqual(result, {"dpt": "04", "rejected": str(error)})
