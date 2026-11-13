@@ -502,14 +502,16 @@ def queue_full_ban_import(
 
 
 @shared_task(
-    base=ReplayableTask,
-    autoretry_for=(Exception,),
-    # A rejected BAN file would be rejected again
-    dont_autoretry_for=(BanFileDuplicateBanIdError, BanFileTruncatedError),
-    retry_kwargs={"max_retries": 3},
+    base=ReplayableTask, autoretry_for=(Exception,), retry_kwargs={"max_retries": 3}
 )
 def import_ban(src_params: dict, bulk_launch_uuid: str = None):  # type: ignore[assignment]
-    return import_ban_addresses(src_params, bulk_launch_uuid)
+    try:
+        return import_ban_addresses(src_params, bulk_launch_uuid)
+    except (BanFileDuplicateBanIdError, BanFileTruncatedError) as e:
+        # Only this department is not imported: raising would stop the chain,
+        # and with it the import of the next departments
+        logger.error(f"[{src_params['dpt']}] BAN file rejected: {e}")
+        return {"dpt": src_params["dpt"], "rejected": str(e)}
 
 
 @shared_task(autoretry_for=(Exception,), retry_kwargs={"max_retries": 3})
