@@ -8,6 +8,7 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 from api_alpha.utils.sandbox_client import SandboxClient
+from batid.exceptions import BanFileDuplicateBanIdError, BanFileTruncatedError
 from batid.services.administrative_areas import dpts_list, slice_dpts
 from batid.services.api_request_log import delete_expired_api_request_logs
 from batid.services.brevo import RETRYABLE_ERRORS
@@ -501,7 +502,11 @@ def queue_full_ban_import(
 
 
 @shared_task(
-    base=ReplayableTask, autoretry_for=(Exception,), retry_kwargs={"max_retries": 3}
+    base=ReplayableTask,
+    autoretry_for=(Exception,),
+    # A rejected BAN file would be rejected again
+    dont_autoretry_for=(BanFileDuplicateBanIdError, BanFileTruncatedError),
+    retry_kwargs={"max_retries": 3},
 )
 def import_ban(src_params: dict, bulk_launch_uuid: str = None):  # type: ignore[assignment]
     return import_ban_addresses(src_params, bulk_launch_uuid)
