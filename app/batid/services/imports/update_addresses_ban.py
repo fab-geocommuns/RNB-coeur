@@ -300,9 +300,7 @@ def _compare_batch(rows: list) -> dict:
     for addr in addresses:
         ban = ban_rows[addr.cle_interop.upper()]
 
-        distance_m = _calculate_distance(addr.point, ban["lon"], ban["lat"])
-        street_lev = _street_levenshtein(addr.street, ban["nom_voie"])
-        diffs = _get_field_diffs(addr, ban, street_lev)
+        distance_m, street_lev, diffs = _compare_with_ban_row(addr, ban)
 
         if _is_comparison_success(distance_m, diffs):
             addr.ban_update_flag = COMPARISON_SUCCESS
@@ -323,6 +321,23 @@ def _compare_batch(rows: list) -> dict:
         )
 
     return {"successes": successes, "failures": len(addresses) - successes}
+
+
+def matches_ban_row(addr: Address, ban: dict) -> bool:
+    """Whether an address is the same as a BAN file row, with the criterion of
+    the comparison (see _is_comparison_success)."""
+    distance_m, _, diffs = _compare_with_ban_row(addr, ban)
+    return _is_comparison_success(distance_m, diffs)
+
+
+def _compare_with_ban_row(addr: Address, ban: dict) -> tuple[float | None, int, dict]:
+    """The distance in meters between an address and a BAN file row, the
+    Levenshtein distance between their normalized street names and their
+    mismatching fields (see _get_field_diffs)."""
+    distance_m = _calculate_distance(addr.point, ban["lon"], ban["lat"])
+    street_lev = _street_levenshtein(addr.street, ban["nom_voie"])
+    diffs = _get_field_diffs(addr, ban, street_lev)
+    return distance_m, street_lev, diffs
 
 
 def _is_comparison_success(distance_m: float | None, diffs: dict) -> bool:
