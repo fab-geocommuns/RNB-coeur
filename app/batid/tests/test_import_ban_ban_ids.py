@@ -112,9 +112,7 @@ class ImportBanIdsTestCase(TestCase):
             writer.writeheader()
             writer.writerows(rows)
 
-        with patch(
-            "batid.services.imports.import_ban.Source.find", return_value=path
-        ):
+        with patch("batid.services.imports.import_ban.Source.find", return_value=path):
             return import_ban_addresses({"dpt": dpt}, batch_size=batch_size)
 
     def _address(self, key: str, ban_id=None, lon=LON, lat=LAT, **fields) -> Address:
@@ -164,9 +162,7 @@ class CreationTest(ImportBanIdsTestCase):
         Expected: an address created with the key, the fields, the BAN ID and
         the source "Import BAN"; created_with_ban_id is 1.
         """
-        result = self._import(
-            [ban_row("04001_pk624e_00001", BAN_ID_1, rep="bis")]
-        )
+        result = self._import([ban_row("04001_pk624e_00001", BAN_ID_1, rep="bis")])
 
         self.assertCounters(result, created_with_ban_id=1)
         self.assertEqual(result["dpt"], "04")
@@ -379,9 +375,7 @@ class FoundByBanIdTest(ImportBanIdsTestCase):
             [ban_row("04001_pk624e_00001", BAN_ID_1), ban_row("04001_z_00001")]
         )
 
-        self.assertCounters(
-            result, key_lowercase_collision=1, created_without_ban_id=1
-        )
+        self.assertCounters(result, key_lowercase_collision=1, created_without_ban_id=1)
         upper.refresh_from_db()
         lower.refresh_from_db()
         self.assertEqual(upper.cle_interop, "04001_PK624E_00001")
@@ -473,15 +467,12 @@ class FoundByBanIdTest(ImportBanIdsTestCase):
         first = self._import(rows)
         second = self._import(rows)
 
-        self.assertCounters(
-            first, ambiguous=1, key_renamed=1, keys_missing_from_file=1
-        )
+        self.assertCounters(first, ambiguous=1, key_renamed=1, keys_missing_from_file=1)
         self.assertCounters(second, key_renamed=1, unchanged=1)
         x.refresh_from_db()
         y.refresh_from_db()
         self.assertEqual(x.cle_interop, "04001_a_00002")
         self.assertEqual(y.cle_interop, "04001_a_00003")
-
 
     def test_key_freed_by_a_previous_batch(self):
         """
@@ -714,9 +705,7 @@ class FileChecksTest(ImportBanIdsTestCase):
 
         result = self._import([ban_row("04001_a_00002")])
 
-        self.assertCounters(
-            result, created_without_ban_id=1, keys_missing_from_file=2
-        )
+        self.assertCounters(result, created_without_ban_id=1, keys_missing_from_file=2)
         missing.refresh_from_db()
         obsolete.refresh_from_db()
         self.assertIs(missing.still_exists, True)
