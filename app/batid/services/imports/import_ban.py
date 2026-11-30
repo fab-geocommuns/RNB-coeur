@@ -123,17 +123,17 @@ def import_ban_addresses(
     Import the BAN file of a department (see
     https://github.com/fab-geocommuns/RNB-coeur/issues/1139).
 
-    A row has a trusted BAN ID if its id_ban_adresse is filled and the BAN IDs
+    A row has a reliable BAN ID if its id_ban_adresse is filled and the BAN IDs
     of its city are reliable (see has_city_reliable_ban_ids). Otherwise its BAN
     ID is ignored. Each row is handled by one of these rules:
-    - A: an address holds its trusted BAN ID. Its interop key and fields are
+    - A: an address holds its reliable BAN ID. Its interop key and fields are
       aligned on the row, unless the key is held by another address
       ("ambiguous").
     - B: else, an address holds its interop key (case-insensitive). Only the
-      BAN ID is set, if the row has a trusted one, if the address position
+      BAN ID is set, if the row has a reliable one, if the address position
       matches the row (see matches_ban_row) and if the current BAN ID of the
       address is absent from the whole file. The fields are not updated.
-    - C: else, the address is created with the trusted BAN ID if any.
+    - C: else, the address is created with the reliable BAN ID if any.
     In rules A and B, a key differing from the row one only by its case is
     lowercased ("key_lowercased"), unless another address holds the row key
     ("key_lowercase_collision"). No interop key nor BAN ID is ever held by two
@@ -144,7 +144,7 @@ def import_ban_addresses(
     the next import.
 
     Before any row is handled, the department is rejected if the file holds the
-    same trusted BAN ID on several rows (BanFileDuplicateBanIdError) or if it
+    same reliable BAN ID on several rows (BanFileDuplicateBanIdError) or if it
     is likely truncated (BanFileTruncatedError).
 
     After the rows, the addresses of the department whose key is absent from
@@ -194,7 +194,7 @@ def import_ban_addresses(
 @dataclass
 class _BanFileScan:
     rows_count: int
-    # All the BAN IDs of the file, trusted or not, lowercased
+    # All the BAN IDs of the file, reliable or not, lowercased
     ban_ids: set[str]
     # All the interop keys of the file, uppercased
     upper_keys: set[str]
@@ -202,12 +202,12 @@ class _BanFileScan:
 
 def _scan_ban_file(file_path: str, reliable_cities: dict) -> _BanFileScan:
     """Read the whole BAN file once before importing it. Raises
-    BanFileDuplicateBanIdError if a trusted BAN ID is on several rows."""
+    BanFileDuplicateBanIdError if a reliable BAN ID is on several rows."""
     rows_count = 0
     ban_ids: set[str] = set()
     upper_keys: set[str] = set()
-    # trusted BAN ID -> keys of its rows
-    trusted_ban_ids_keys: dict[str, list[str]] = {}
+    # reliable BAN ID -> keys of its rows
+    reliable_ban_ids_keys: dict[str, list[str]] = {}
 
     with open(file_path, "r") as f:
         reader = csv.DictReader(f, delimiter=";")
@@ -219,12 +219,12 @@ def _scan_ban_file(file_path: str, reliable_cities: dict) -> _BanFileScan:
             if ban_id:
                 ban_ids.add(ban_id)
 
-            trusted_ban_id = _trusted_ban_id(row, reliable_cities)
-            if trusted_ban_id:
-                trusted_ban_ids_keys.setdefault(trusted_ban_id, []).append(row["id"])
+            reliable_ban_id = _reliable_ban_id(row, reliable_cities)
+            if reliable_ban_id:
+                reliable_ban_ids_keys.setdefault(reliable_ban_id, []).append(row["id"])
 
     duplicates = {
-        ban_id: keys for ban_id, keys in trusted_ban_ids_keys.items() if len(keys) > 1
+        ban_id: keys for ban_id, keys in reliable_ban_ids_keys.items() if len(keys) > 1
     }
     if duplicates:
         details = ", ".join(
@@ -267,7 +267,7 @@ def _row_ban_id(row: dict) -> Optional[str]:
     return ban_id
 
 
-def _trusted_ban_id(row: dict, reliable_cities: dict) -> Optional[str]:
+def _reliable_ban_id(row: dict, reliable_cities: dict) -> Optional[str]:
     """The BAN ID of the row if the BAN IDs of its city are reliable.
     reliable_cities memoizes the reliability of the cities, for the whole
     import."""
@@ -350,9 +350,9 @@ class _BanRowsImporter:
         self._write()
 
     def _load_addresses(self, rows: list) -> None:
-        trusted_ban_ids = [
+        reliable_ban_ids = [
             ban_id
-            for ban_id in (_trusted_ban_id(row, self.reliable_cities) for row in rows)
+            for ban_id in (_reliable_ban_id(row, self.reliable_cities) for row in rows)
             if ban_id
         ]
         upper_keys = [row["id"].upper() for row in rows]
@@ -361,8 +361,8 @@ class _BanRowsImporter:
         querysets = [
             Address.objects.filter(In(Upper("cle_interop"), upper_keys)),
         ]
-        if trusted_ban_ids:
-            querysets.append(Address.objects.filter(ban_id__in=trusted_ban_ids))
+        if reliable_ban_ids:
+            querysets.append(Address.objects.filter(ban_id__in=reliable_ban_ids))
         for queryset in querysets:
             for address in queryset.defer("ban_update_details"):
                 addresses.setdefault(address.internal_id, address)
@@ -375,7 +375,7 @@ class _BanRowsImporter:
             self._by_upper_key[address.cle_interop.upper()].append(address)
 
     def _import_row(self, row: dict) -> None:
-        ban_id = _trusted_ban_id(row, self.reliable_cities)
+        ban_id = _reliable_ban_id(row, self.reliable_cities)
 
         address = self._by_ban_id.get(ban_id) if ban_id else None
         if address:
@@ -417,7 +417,7 @@ class _BanRowsImporter:
             self._count("fields_updated")
 
     def _update_found_by_key(self, row: dict, ban_id: Optional[str]) -> None:
-        """Rule B: set the trusted BAN ID of the row on the address holding its
+        """Rule B: set the reliable BAN ID of the row on the address holding its
         key. The fields are not updated."""
         key = row["id"]
         addresses = self._by_upper_key[key.upper()]
