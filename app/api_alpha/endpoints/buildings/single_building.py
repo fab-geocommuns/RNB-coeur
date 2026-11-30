@@ -183,7 +183,7 @@ NB : l'URL se termine nécessairement par un slash (/).
                                             },
                                         },
                                     },
-                                }
+                                },
                             }
                         },
                     },
