@@ -6,13 +6,14 @@ from unittest.mock import patch
 import batid.tests.helpers as helpers
 from batid.exceptions import BanFileDuplicateBanIdError, BanFileTruncatedError
 from batid.models import Address, Building, City
-from batid.services.imports.import_ban import import_ban_addresses
+from batid.services.imports.import_ban import BAN_ROW_FIELDS, import_ban_addresses
 from batid.services.tchap import TchapLevel
 from batid.tasks import import_ban
 from django.contrib.gis.geos import Point
 from django.core.cache import cache
 from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 BAN_FILE_HEADER = [
     "id",
@@ -743,6 +744,95 @@ class FileChecksTest(ImportBanIdsTestCase):
         self.assertCounters(result, created_without_ban_id=1, keys_missing_from_file=1)
         self.assertEqual(timeouts, [(True, "1h"), (False, "1h")])
         self.assertEqual(session_timeout(), "12345ms")
+
+
+class WriteTest(ImportBanIdsTestCase):
+    def _import_and_get_updates(self, rows: list) -> tuple[dict, list[str]]:
+        """Import the rows. Returns the counters and the SET clause of each
+        UPDATE query on the addresses."""
+        with CaptureQueriesContext(connection) as ctx:
+            result = self._import(rows)
+        prefix = 'UPDATE "batid_address" SET '
+        updates = [
+            q["sql"][len(prefix) :].rsplit(" WHERE ", 1)[0]
+            for q in ctx.captured_queries
+            if q["sql"].startswith(prefix)
+        ]
+        return result, updates
+
+    def test_only_ban_id_written_when_found_by_key(self):
+        """
+        Input: an address without BAN ID, found by its key, whose street number
+        differs from the row.
+        Expected: one UPDATE, writing ban_id and updated_at but no other field;
+        the BAN ID is set and updated_at is refreshed.
+        """
+        address = self._address("04001_a_00001", street_number="2")
+        updated_at = address.updated_at
+
+        result, updates = self._import_and_get_updates(
+            [ban_row("04001_a_00001", BAN_ID_1)]
+        )
+
+        self.assertCounters(result, ban_id_set=1)
+        self.assertEqual(len(updates), 1)
+        self.assertIn('"ban_id" = ', updates[0])
+        self.assertIn('"updated_at" = ', updates[0])
+        for field in BAN_ROW_FIELDS:
+            self.assertNotIn(f'"{field}" = ', updates[0])
+        address.refresh_from_db()
+        self.assertEqual(str(address.ban_id), BAN_ID_1)
+        self.assertEqual(address.street_number, "2")
+        self.assertGreater(address.updated_at, updated_at)
+
+    def test_ban_id_not_written_when_fields_are_updated(self):
+        """
+        Input: an address found by its BAN ID, whose street differs from the row.
+        Expected: one UPDATE, writing the fields of the row and updated_at but
+        not ban_id; the street is updated, the BAN ID is kept and updated_at is
+        refreshed.
+        """
+        address = self._address("04001_a_00001", BAN_ID_1, street="Rue Ancienne")
+        updated_at = address.updated_at
+
+        result, updates = self._import_and_get_updates(
+            [ban_row("04001_a_00001", BAN_ID_1)]
+        )
+
+        self.assertCounters(result, fields_updated=1)
+        self.assertEqual(len(updates), 1)
+        self.assertNotIn('"ban_id" = ', updates[0])
+        for field in [*BAN_ROW_FIELDS, "updated_at"]:
+            self.assertIn(f'"{field}" = ', updates[0])
+        address.refresh_from_db()
+        self.assertEqual(address.street, "Impasse de la Treille")
+        self.assertEqual(str(address.ban_id), BAN_ID_1)
+        self.assertGreater(address.updated_at, updated_at)
+
+    @patch("batid.services.imports.import_ban.BULK_UPDATE_BATCH_SIZE", 2)
+    def test_updates_are_split(self):
+        """
+        Input: 3 addresses whose BAN ID is set by the same batch of rows, with at
+        most 2 addresses per UPDATE.
+        Expected: 2 UPDATE queries, the 3 BAN IDs are set.
+        """
+        ban_ids = {
+            "04001_a_00001": BAN_ID_1,
+            "04001_a_00002": BAN_ID_2,
+            "04001_a_00003": BAN_ID_3,
+        }
+        for key in ban_ids:
+            self._address(key)
+
+        result, updates = self._import_and_get_updates(
+            [ban_row(key, ban_id) for key, ban_id in ban_ids.items()]
+        )
+
+        self.assertCounters(result, ban_id_set=3)
+        self.assertEqual(len(updates), 2)
+        self.assertEqual(
+            {a.cle_interop: str(a.ban_id) for a in Address.objects.all()}, ban_ids
+        )
 
 
 class ImportBanTaskTest(TestCase):

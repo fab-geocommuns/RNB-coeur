@@ -88,6 +88,10 @@ def _create_ban_dpt_import_tasks(dpt: str, bulk_launch_id=None) -> list:
 # BAN file of a department is considered truncated
 TRUNCATED_FILE_MIN_RATIO = 0.6
 
+# bulk_update writes one CASE per field with one branch per address: its cost
+# grows with the square of the number of addresses
+BULK_UPDATE_BATCH_SIZE = 500
+
 # Counters of the rows of the BAN file, see import_ban_addresses
 ROWS_COUNTERS = [
     "created_with_ban_id",
@@ -344,7 +348,10 @@ class _BanRowsImporter:
         # (internal_id, new key), in the order of the rows: written one by one
         # in this order, so that a key is always freed before being taken again
         self._key_changes: list[tuple[int, str]] = []
-        self._updated: dict[int, Address] = {}
+        # The BAN IDs (rule B) and the fields (rule A) are written apart: most
+        # updates only set a BAN ID, and each written field has a cost
+        self._ban_id_updated: dict[int, Address] = {}
+        self._fields_updated: dict[int, Address] = {}
         self._created: list[Address] = []
 
         for row in rows:
@@ -474,7 +481,7 @@ class _BanRowsImporter:
 
         address.ban_id = ban_id
         self._by_ban_id[ban_id] = address
-        self._mark_updated(address)
+        self._mark_updated(self._ban_id_updated, address)
 
     def _create(self, row: dict, ban_id: Optional[str]) -> None:
         """Rule C"""
@@ -521,13 +528,13 @@ class _BanRowsImporter:
             changed = True
 
         if changed:
-            self._mark_updated(address)
+            self._mark_updated(self._fields_updated, address)
         return changed
 
-    def _mark_updated(self, address: Address) -> None:
+    def _mark_updated(self, updated: dict[int, Address], address: Address) -> None:
         # An address created in this batch is written as is by bulk_create
         if address.internal_id is not None:
-            self._updated[address.internal_id] = address
+            updated[address.internal_id] = address
 
     def _count(self, counter: str) -> None:
         self.stats[counter] += 1
@@ -541,13 +548,17 @@ class _BanRowsImporter:
                     cle_interop=key, updated_at=now
                 )
 
-            if self._updated:
-                updated = list(self._updated.values())
-                for address in updated:
+            for updated, fields in [
+                (self._ban_id_updated, ["ban_id"]),
+                (self._fields_updated, BAN_ROW_FIELDS),
+            ]:
+                for address in updated.values():
                     # bulk_update does not apply auto_now
                     address.updated_at = now
                 Address.objects.bulk_update(
-                    updated, [*BAN_ROW_FIELDS, "ban_id", "updated_at"]
+                    updated.values(),
+                    [*fields, "updated_at"],
+                    batch_size=BULK_UPDATE_BATCH_SIZE,
                 )
 
             # ignore_conflicts: an address created meanwhile by another process
