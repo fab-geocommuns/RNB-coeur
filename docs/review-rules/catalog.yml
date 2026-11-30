@@ -1,7 +1,7 @@
 last_run:
-  at: '2026-11-24T10:14:23Z'
-  mode: dry_run
-  collected_until: '2026-11-24T10:03:46Z'
+  at: '2026-11-30T06:01:18Z'
+  mode: live
+  collected_until: '2026-11-26T16:31:05Z'
   errors: []
 families:
 - id: api-doc-contract-mismatch
@@ -257,6 +257,24 @@ families:
     commit: f4b36542cff481b136df30c69921cea803936543
     excerpt: '`limit=0` renvoie 400, mais la liste des 400 de cet endpoint (ligne 91) ne le mentionne pas. Il y manque aussi le polygone dans une autre projection que WGS84 (`SRID=2154;POLYGON(...)`). Propositio…'
     after_ship: false
+  - comment_id: 4711140639
+    pr: 1269
+    author: tangimds
+    created_at: '2026-11-26T16:31:04Z'
+    url: https://github.com/fab-geocommuns/RNB-coeur/pull/1269#discussion_r4711140639
+    path: app/batid/services/geocoders.py
+    commit: b079ab889c7aae1443ab006eb5b6b9e3f5acc5f9
+    excerpt: '**À corriger** — Un `banId` malformé donne 503 même quand le score est sous `min_score`, alors que la doc promet `geocoding_score_is_too_low`. Pour reproduire : BAN mockée avec `score: 0.2, banId: "n…'
+    after_ship: false
+  - comment_id: 4711140650
+    pr: 1269
+    author: tangimds
+    created_at: '2026-11-26T16:31:04Z'
+    url: https://github.com/fab-geocommuns/RNB-coeur/pull/1269#discussion_r4711140650
+    path: app/api_alpha/endpoints/buildings/list_create_buildings.py
+    commit: b079ab889c7aae1443ab006eb5b6b9e3f5acc5f9
+    excerpt: '**À corriger** — La mention « sinon erreur 400 » est retirée alors que `/buildings/?ban_id=nope` renvoie toujours 400 ; la description de `ban_id` sur `/buildings/address/` ne le dit pas non plus. Po…'
+    after_ship: false
 - id: comment-not-in-english
   title: Commentaire de code en français
   description: Un commentaire ou une docstring est écrit en français alors que la convention du dépôt est l'anglais.
@@ -394,6 +412,15 @@ families:
     commit: 7249b32588177c05be883d022a2ead3e379d3715
     excerpt: 'suggestion : # Transform any multiple space into single space'
     after_ship: false
+  - comment_id: 4678499108
+    pr: 1268
+    author: ThomasDos
+    created_at: '2026-11-24T10:17:07Z'
+    url: https://github.com/fab-geocommuns/RNB-coeur/pull/1268#discussion_r4678499108
+    path: app/api_alpha/serializers/serializers.py
+    commit: f19af105d77cf443c76612c728b7754720e60644
+    excerpt: 'Faute de frappe dans ce message renvoyé au client : "paramêtre" au lieu de "paramètre". La PR réécrit déjà cette ligne, autant la corriger ici, ainsi que l''assertion de `test_bgs_listing_needs_filter…'
+    after_ship: false
 - id: docker-compose-local-change
   title: Modification locale de docker-compose embarquée
   description: Une PR embarque une modification des fichiers docker-compose (port, mot de passe, lignes commentées) qui relève de la configuration locale du développeur.
@@ -472,7 +499,7 @@ families:
   description: Un Building est écrit directement (bulk_update, update, save) au lieu de passer par ses méthodes métier, ce qui contourne les événements et l'historique.
   suggested_check: Règle semgrep interdisant bulk_update/update/save sur Building hors de models.py et des tests.
   automatable: true
-  status: pending
+  status: shipped
   issue: 1254
   adopted: false
   rejection_reason: null
@@ -509,7 +536,7 @@ families:
   description: La commande de brouillon app/batid/management/commands/sandbox.py, censée rester vide, est committée avec du code d'essai.
   suggested_check: Contrôle pre-commit ou CI qui refuse toute modification de sandbox.py par rapport à sa version vide.
   automatable: true
-  status: pending
+  status: shipped
   issue: 1262
   adopted: false
   rejection_reason: null
@@ -1204,6 +1231,34 @@ families:
     path: app/batid/views.py
     commit: 7b3e5cc26f4ef42baeda7359ce3b665cab814aa2
     excerpt: 'Un appel `.get()` ne retournant pas de résultat fait crasher django. On peut faire : suggestion : try: contribution = Contribution.objects.get(id=contribution_id) except Contribution.DoesNotExist: …'
+    after_ship: false
+- id: migration-statement-timeout-not-reset
+  title: statement_timeout de migration jamais rétabli
+  description: 'Une migration désactive statement_timeout (SET statement_timeout = ''0'') sans le rétablir en dernière opération (RESET), ou sans le remettre à 0 dans le reverse_sql : le réglage reste actif sur la connexion après la migration, ou l''annulation tourne sous le timeout de l''application.'
+  suggested_check: 'Contrôle CI des migrations : toute migration qui fait SET statement_timeout doit finir par un RunSQL RESET dont le reverse_sql rejoue le SET.'
+  automatable: true
+  status: pending
+  issue: null
+  adopted: false
+  rejection_reason: null
+  occurrences:
+  - comment_id: 4707201793
+    pr: 1232
+    author: tangimds
+    created_at: '2026-11-26T10:44:01Z'
+    url: https://github.com/fab-geocommuns/RNB-coeur/pull/1232#discussion_r4707201793
+    path: app/batid/migrations/0165_summerchallenge_sc_city_event_idx.py
+    commit: 8f37612ce03ea76ac64985f7befb25402769e890
+    excerpt: 'nit : `SET statement_timeout = ''0''` reste actif sur la connexion après la migration (`SHOW statement_timeout` → `0` après `migrate batid 0165`) : un `RunSQL("RESET statement_timeout;")` en dernière o…'
+    after_ship: false
+  - comment_id: 4710655966
+    pr: 1232
+    author: tangimds
+    created_at: '2026-11-26T15:47:39Z'
+    url: https://github.com/fab-geocommuns/RNB-coeur/pull/1232#discussion_r4710655966
+    path: app/batid/migrations/0165_summerchallenge_sc_city_event_idx.py
+    commit: 3a414d50c317a2d65d3a96d6c8581345881e4af3
+    excerpt: 'nit : à l''annulation, le `SET` n''est pas rejoué, donc le `DROP INDEX CONCURRENTLY` tourne sous le `statement_timeout` de l''app. S''il attend une transaction ouverte, il est tué : l''index reste INVALID…'
     after_ship: false
 processed:
 - comment_id: 1335876533
@@ -2768,3 +2823,51 @@ processed:
   reason: question sur un paramètre
 - comment_id: 4678345854
   reason: question sur subTest
+- comment_id: 4678697734
+  reason: reformulation de la doc API
+- comment_id: 4678703820
+  reason: reformulation de la doc API
+- comment_id: 4678713713
+  reason: reformulation de la doc API
+- comment_id: 4678726983
+  reason: reformulation de la doc API
+- comment_id: 4678734353
+  reason: ordre des paramètres dans la doc
+- comment_id: 4679123992
+  reason: choix de gestion d'erreur propre à la fonctionnalité
+- comment_id: 4679162677
+  reason: nommage et conception
+- comment_id: 4693633617
+  reason: bug propre à la fonctionnalité
+- comment_id: 4693633626
+  reason: test manquant propre à la fonctionnalité
+- comment_id: 4693633634
+  reason: test manquant propre à la fonctionnalité
+- comment_id: 4693633639
+  reason: validation manquante propre à la fonctionnalité
+- comment_id: 4693633647
+  reason: documentation propre à la fonctionnalité
+- comment_id: 4693633656
+  reason: test et commentaire obsolètes propres à la fonctionnalité
+- comment_id: 4707201780
+  reason: bug propre à la fonctionnalité
+- comment_id: 4707201802
+  reason: libellé métier
+- comment_id: 4707201814
+  reason: test manquant propre à la fonctionnalité
+- comment_id: 4710655962
+  reason: bug propre à la fonctionnalité
+- comment_id: 4711140619
+  reason: conseil de la doc faux sur le fond, jugement métier
+- comment_id: 4711140628
+  reason: changement de contrat de l'API, décision
+- comment_id: 4711140632
+  reason: règle métier mal décrite dans la doc
+- comment_id: 4711140659
+  reason: test manquant propre à la fonctionnalité
+- comment_id: 4711140664
+  reason: assertion de test retirée, propre à la fonctionnalité
+- comment_id: 4711140674
+  reason: précision de la doc
+- comment_id: 4711140685
+  reason: question
