@@ -11,6 +11,7 @@ from batid.services.tchap import TchapLevel
 from batid.tasks import import_ban
 from django.contrib.gis.geos import Point
 from django.core.cache import cache
+from django.db import connection
 from django.test import TestCase
 
 BAN_FILE_HEADER = [
@@ -711,6 +712,37 @@ class FileChecksTest(ImportBanIdsTestCase):
         obsolete.refresh_from_db()
         self.assertIs(missing.still_exists, True)
         self.assertIs(obsolete.still_exists, False)
+
+    def test_department_wide_queries_run_under_the_long_timeout(self):
+        """
+        Input: a session timeout of 12345 ms, an address of the department
+        absent from the file and a file of one row.
+        Expected: the two queries reading all the addresses of the department
+        (truncation check, then missing keys) run under the 1h timeout of
+        long_query_timeout, and the session timeout is back after the import.
+        """
+        self._address("04001_a_00001")
+        timeouts = []
+
+        def session_timeout() -> str:
+            with connection.cursor() as cursor:
+                cursor.execute("SHOW statement_timeout")
+                return cursor.fetchone()[0]
+
+        def record_timeout(execute, sql, params, many, context):
+            if '"batid_address"' in sql and "LIKE UPPER(" in sql:
+                timeouts.append(("COUNT(" in sql, session_timeout()))
+            return execute(sql, params, many, context)
+
+        with connection.cursor() as cursor:
+            cursor.execute("SET statement_timeout = 12345")
+
+        with connection.execute_wrapper(record_timeout):
+            result = self._import([ban_row("04001_a_00002")])
+
+        self.assertCounters(result, created_without_ban_id=1, keys_missing_from_file=1)
+        self.assertEqual(timeouts, [(True, "1h"), (False, "1h")])
+        self.assertEqual(session_timeout(), "12345ms")
 
 
 class ImportBanTaskTest(TestCase):

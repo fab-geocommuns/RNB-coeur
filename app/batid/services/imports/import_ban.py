@@ -13,6 +13,7 @@ from batid.models import Address, City
 from batid.services.administrative_areas import dpts_list
 from batid.services.imports import building_import_history
 from batid.services.source import Source
+from batid.utils.db import long_query_timeout
 from celery import Signature
 from django.contrib.gis.geos import Point
 from django.core.cache import cache
@@ -241,11 +242,13 @@ def _check_file_not_truncated(dpt: str, rows_count: int) -> None:
     """A truncated file would make us consider the BAN IDs of its missing rows
     as gone. Raises BanFileTruncatedError if the file holds fewer addresses
     than TRUNCATED_FILE_MIN_RATIO of ours (still_exists=False excluded)."""
-    db_count = (
-        Address.objects.filter(cle_interop__istartswith=dpt)
-        .exclude(still_exists=False)
-        .count()
-    )
+    # Counting a large department exceeds the worker statement timeout
+    with long_query_timeout():
+        db_count = (
+            Address.objects.filter(cle_interop__istartswith=dpt)
+            .exclude(still_exists=False)
+            .count()
+        )
     if rows_count < db_count * TRUNCATED_FILE_MIN_RATIO:
         raise BanFileTruncatedError(
             f"[{dpt}] The BAN file holds {rows_count} addresses, we hold {db_count}: "
@@ -310,14 +313,17 @@ def _log_keys_missing_from_file(dpt: str, upper_keys: set) -> int:
     )
 
     count = 0
-    for internal_id, cle_interop in addresses.iterator():
-        if cle_interop.upper() in upper_keys:
-            continue
-        logger.info(
-            f"[{dpt}] Key missing from the BAN file: internal_id={internal_id}, "
-            f"cle_interop={cle_interop}"
-        )
-        count += 1
+    # Reading a large department can exceed the worker statement timeout. The
+    # query runs when iterated: the loop must stay in the block
+    with long_query_timeout():
+        for internal_id, cle_interop in addresses.iterator():
+            if cle_interop.upper() in upper_keys:
+                continue
+            logger.info(
+                f"[{dpt}] Key missing from the BAN file: internal_id={internal_id}, "
+                f"cle_interop={cle_interop}"
+            )
+            count += 1
 
     return count
 
