@@ -7,6 +7,7 @@ import batid.tests.helpers as helpers
 from batid.exceptions import BanFileDuplicateBanIdError, BanFileTruncatedError
 from batid.models import Address, Building, City
 from batid.services.imports.import_ban import import_ban_addresses
+from batid.services.tchap import TchapLevel
 from batid.tasks import import_ban
 from django.contrib.gis.geos import Point
 from django.core.cache import cache
@@ -718,13 +719,56 @@ class ImportBanTaskTest(TestCase):
         Input: the import_ban task on a department whose BAN file is rejected
         (BanFileTruncatedError, then BanFileDuplicateBanIdError).
         Expected: no exception, so that the next departments of the chain are
-        imported; the task returns the department and the rejection reason.
+        imported; the task returns the department and the rejection reason, and
+        sends them in one Tchap alert.
         """
         for error in [
             BanFileTruncatedError("file truncated"),
             BanFileDuplicateBanIdError("duplicate BAN ID"),
         ]:
-            with patch("batid.tasks.import_ban_addresses", side_effect=error):
+            with (
+                self.subTest(error=type(error).__name__),
+                patch("batid.tasks.import_ban_addresses", side_effect=error),
+                patch("batid.tasks.notify_tech_or_log") as notify_mock,
+            ):
                 result = import_ban({"dpt": "04"})
 
-            self.assertEqual(result, {"dpt": "04", "rejected": str(error)})
+                self.assertEqual(result, {"dpt": "04", "rejected": str(error)})
+                notify_mock.assert_called_once_with(
+                    level=TchapLevel.ALERT,
+                    title="Import des adresses BAN : département rejeté",
+                    details=[("Département", "04")],
+                    error=str(error),
+                )
+
+    @patch("batid.services.tchap.notify_tech", side_effect=Exception("tchap down"))
+    @patch(
+        "batid.tasks.import_ban_addresses",
+        side_effect=BanFileTruncatedError("file truncated"),
+    )
+    def test_rejected_department_does_not_raise_when_tchap_is_down(
+        self, import_mock, notify_mock
+    ):
+        """
+        Input: the import_ban task on a department whose BAN file is rejected,
+        while Tchap is down.
+        Expected: the alert is attempted once and its failure is logged; the
+        import is not retried and the task returns the rejection, so that the
+        next departments of the chain are imported.
+        """
+        with self.assertLogs("batid.services.tchap", level="ERROR"):
+            result = import_ban({"dpt": "04"})
+
+        self.assertEqual(result, {"dpt": "04", "rejected": "file truncated"})
+        notify_mock.assert_called_once()
+        import_mock.assert_called_once()
+
+    @patch("batid.tasks.notify_tech_or_log")
+    @patch("batid.tasks.import_ban_addresses", return_value={"dpt": "04"})
+    def test_no_alert_when_department_is_imported(self, import_mock, notify_mock):
+        """
+        Input: the import_ban task on a department whose BAN file is accepted.
+        Expected: the counters are returned and no Tchap alert is sent.
+        """
+        self.assertEqual(import_ban({"dpt": "04"}), {"dpt": "04"})
+        notify_mock.assert_not_called()
