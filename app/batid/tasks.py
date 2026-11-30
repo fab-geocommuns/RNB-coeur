@@ -511,6 +511,13 @@ def import_ban(src_params: dict, bulk_launch_uuid: str = None):  # type: ignore[
         # Only this department is not imported: raising would stop the chain,
         # and with it the import of the next departments
         logger.error(f"[{src_params['dpt']}] BAN file rejected: {e}")
+        # The task succeeds, so task_failure does not notify the rejection
+        notify_tech_or_log(
+            level=TchapLevel.ALERT,
+            title="Import des adresses BAN : département rejeté",
+            details=[("Département", src_params["dpt"])],
+            error=str(e),
+        )
         return {"dpt": src_params["dpt"], "rejected": str(e)}
 
 
