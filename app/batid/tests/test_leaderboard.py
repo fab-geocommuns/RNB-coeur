@@ -1,5 +1,6 @@
 import datetime
 import json
+import smtplib
 import uuid
 from unittest.mock import patch
 
@@ -11,12 +12,17 @@ from batid.services.leaderboard import (
     get_monthly_new_users,
     send_monthly_leaderboard_emails,
 )
+from batid.services.tchap import TchapLevel
+from batid.tasks import (
+    send_monthly_leaderboard_emails as send_monthly_leaderboard_emails_task,
+)
 from batid.tests.factories.users import ContributorUserFactory
 from batid.utils.date import french_month_year_label
 from django.contrib.auth.models import User
 from django.contrib.gis.geos import GEOSGeometry
 from django.core import mail
 from django.core.mail import EmailMultiAlternatives
+from django.core.mail.backends import locmem
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -345,4 +351,243 @@ class LeaderboardEmailTestCase(TestCase):
 
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ["alice@example.com"])
-        self.assertEqual(result, f"1 envoi pour {self.month_label}")
+        self.assertEqual(
+            result.summary, f"1 envoyé, 0 en échec pour {self.month_label}"
+        )
+        self.assertEqual(result.failed_user_ids, [])
+
+
+class FlakySMTPBackend(locmem.EmailBackend):
+    """
+    locmem backend that behaves like an SMTP connection: counts the connections
+    opened, refuses the recipients listed in `refused`, and refuses to open more
+    than `max_opens` connections. State is class-level so tests can read it.
+    """
+
+    opened = 0
+    refused: set[str] = set()
+    max_opens: int | None = None
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.is_open = False
+
+    def open(self):
+        if self.is_open:
+            return False
+        cls = type(self)
+        if cls.max_opens is not None and cls.opened >= cls.max_opens:
+            raise smtplib.SMTPConnectError(421, "Service not available")
+        cls.opened += 1
+        self.is_open = True
+        return True
+
+    def close(self):
+        self.is_open = False
+
+    def send_messages(self, messages):
+        for message in messages:
+            refused = set(message.to) & type(self).refused
+            if refused:
+                raise smtplib.SMTPRecipientsRefused(
+                    {email: (550, b"Mailbox unavailable") for email in refused}
+                )
+        return super().send_messages(messages)
+
+
+@override_settings(
+    MAX_BUILDING_AREA=float("inf"),
+    EMAIL_BACKEND="batid.tests.test_leaderboard.FlakySMTPBackend",
+)
+class LeaderboardSendingTestCase(TestCase):
+    """
+    Sending loop of the monthly leaderboard email. The recipients are alice (the
+    only editor of the month) and 5 staff members whose emails are created out
+    of alphabetical order.
+    """
+
+    STAFF_EMAILS = [
+        "emma@example.com",
+        "bob@example.com",
+        "dave@example.com",
+        "carol@example.com",
+        "fred@example.com",
+    ]
+
+    def setUp(self):
+        FlakySMTPBackend.opened = 0
+        FlakySMTPBackend.refused = set()
+        FlakySMTPBackend.max_opens = None
+
+        now = timezone.now()
+        self.year, self.month = now.year, now.month
+        self.month_label = french_month_year_label(self.year, self.month)
+
+        alice = ContributorUserFactory(username="alice", email="alice@example.com")
+        # alice joined before this month, the staff did too: no new users
+        User.objects.filter(pk=alice.pk).update(
+            date_joined=datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc)
+        )
+        Building.create_new(
+            user=alice,
+            event_origin={"source": "contribution"},
+            status="constructed",
+            addresses_cle_interop=[],
+            shape=SIMPLE_POLYGON,
+            ext_ids=[],
+        )
+        self.staff = {}
+        for email in self.STAFF_EMAILS:
+            self.staff[email] = User.objects.create(
+                username=email.split("@")[0],
+                email=email,
+                is_staff=True,
+                date_joined=datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc),
+            )
+        self.all_emails = sorted(["alice@example.com", *self.STAFF_EMAILS])
+
+        self.previous_month = patch(
+            "batid.services.leaderboard.previous_month",
+            return_value=(self.year, self.month),
+        )
+        self.previous_month.start()
+        self.addCleanup(self.previous_month.stop)
+
+    def received_by(self, email):
+        return sum(1 for message in mail.outbox if message.to == [email])
+
+    def test_one_failure_does_not_block_the_others(self):
+        """
+        Input: the SMTP server refuses carol, placed in the middle of the 6 recipients.
+        Expected: each other recipient gets exactly 1 email, carol gets none; the
+        report counts 5 sent and 1 failure and gives carol's user id (not her email).
+        """
+        FlakySMTPBackend.refused = {"carol@example.com"}
+
+        with self.assertLogs("batid.services.leaderboard", level="ERROR"):
+            result = send_monthly_leaderboard_emails()
+
+        for email in self.all_emails:
+            expected = 0 if email == "carol@example.com" else 1
+            self.assertEqual(self.received_by(email), expected, email)
+        self.assertEqual(
+            result.summary, f"5 envoyés, 1 en échec pour {self.month_label}"
+        )
+        self.assertEqual(result.failed_user_ids, [self.staff["carol@example.com"].id])
+
+    def test_all_emails_use_one_connection(self):
+        """
+        Input: 6 recipients, no SMTP error.
+        Expected: 6 emails sent over a single SMTP connection.
+        """
+        send_monthly_leaderboard_emails()
+
+        self.assertEqual(len(mail.outbox), 6)
+        self.assertEqual(FlakySMTPBackend.opened, 1)
+
+    def test_reconnects_after_a_failure(self):
+        """
+        Input: the SMTP server refuses bob (2nd recipient).
+        Expected: the connection is reset after the failure and a second one sends
+        the remaining 4 emails: 2 connections in total.
+        """
+        FlakySMTPBackend.refused = {"bob@example.com"}
+
+        with self.assertLogs("batid.services.leaderboard", level="ERROR"):
+            send_monthly_leaderboard_emails()
+
+        self.assertEqual(len(mail.outbox), 5)
+        self.assertEqual(FlakySMTPBackend.opened, 2)
+
+    def test_remaining_emails_failed_when_reconnection_fails(self):
+        """
+        Input: the SMTP server refuses bob (2nd recipient), then refuses any new connection.
+        Expected: only alice gets the email; bob and the 4 next recipients count as
+        failures, with their user ids; no email is attempted after the reconnection failed.
+        """
+        FlakySMTPBackend.refused = {"bob@example.com"}
+        FlakySMTPBackend.max_opens = 1
+
+        with self.assertLogs("batid.services.leaderboard", level="ERROR"):
+            result = send_monthly_leaderboard_emails()
+
+        self.assertEqual([m.to for m in mail.outbox], [["alice@example.com"]])
+        self.assertEqual(
+            result.summary, f"1 envoyé, 5 en échec pour {self.month_label}"
+        )
+        self.assertEqual(
+            result.failed_user_ids, sorted(user.id for user in self.staff.values())
+        )
+
+    def test_recipients_are_sorted(self):
+        """
+        Input: 6 recipients, staff created out of alphabetical order.
+        Expected: the emails leave in alphabetical order of the recipient address,
+        so two runs always send in the same order.
+        """
+        send_monthly_leaderboard_emails()
+
+        self.assertEqual([m.to[0] for m in mail.outbox], self.all_emails)
+
+    @patch("batid.tasks.notify_tech")
+    def test_task_reports_failures_to_tchap(self, notify):
+        """
+        Input: the task runs, the SMTP server refuses carol.
+        Expected: the task succeeds with the summary; the Tchap report is an alert
+        with the summary and carol's user id, and no email address.
+        """
+        FlakySMTPBackend.refused = {"carol@example.com"}
+
+        with self.assertLogs("batid.services.leaderboard", level="ERROR"):
+            result = send_monthly_leaderboard_emails_task.apply()
+
+        summary = f"5 envoyés, 1 en échec pour {self.month_label}"
+        self.assertEqual(result.state, "SUCCESS")
+        self.assertEqual(result.result, summary)
+        notify.assert_called_once_with(
+            level=TchapLevel.ALERT,
+            title="Mail mensuel du classement",
+            details=[
+                ("Bilan", summary),
+                (
+                    "Utilisateurs en échec (id)",
+                    str(self.staff["carol@example.com"].id),
+                ),
+            ],
+        )
+        self.assertNotIn("@", str(notify.call_args))
+
+    @patch("batid.tasks.notify_tech", side_effect=Exception("tchap down"))
+    def test_task_tchap_down_sends_each_email_once(self, notify):
+        """
+        Input: the task runs, every email goes through, then the Tchap report raises.
+        Expected: the task succeeds, each recipient gets exactly 1 email.
+        """
+        with self.assertLogs("batid.tasks", level="ERROR"):
+            result = send_monthly_leaderboard_emails_task.apply()
+
+        self.assertEqual(result.state, "SUCCESS")
+        for email in self.all_emails:
+            self.assertEqual(self.received_by(email), 1, email)
+
+    @patch("batid.services.tchap.notify_tech")
+    @patch.object(send_monthly_leaderboard_emails_task, "retry")
+    @patch(
+        "batid.services.leaderboard.send_monthly_leaderboard_emails",
+        side_effect=Exception("unexpected"),
+    )
+    def test_task_never_retries(self, send, retry, failure_notify):
+        """
+        Input: the sending service raises.
+        Expected: the task has no autoretry, it fails once without retry and the
+        service is called once.
+        """
+        self.assertFalse(
+            getattr(send_monthly_leaderboard_emails_task, "autoretry_for", ())
+        )
+
+        result = send_monthly_leaderboard_emails_task.apply()
+
+        self.assertEqual(result.state, "FAILURE")
+        retry.assert_not_called()
+        send.assert_called_once()
