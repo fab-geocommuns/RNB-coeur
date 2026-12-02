@@ -5,8 +5,10 @@ from batid.services.user import get_staff_emails
 from batid.utils.date import french_month_year_label, month_bounds, previous_month
 from batid.utils.db import dictfetchall
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.core.mail import EmailMessage, get_connection
 from django.core.mail.backends.base import BaseEmailBackend
+from django.core.validators import validate_email
 from django.db import connection
 
 logger = logging.getLogger(__name__)
@@ -18,6 +20,9 @@ class LeaderboardSendReport:
     failed_count: int = 0
     # Ids of the users whose email failed. Ids, not emails, so the report can go to Tchap.
     failed_user_ids: list[int] = field(default_factory=list)
+    # Malformed addresses, not tried
+    skipped_count: int = 0
+    skipped_user_ids: list[int] = field(default_factory=list)
 
 
 def get_monthly_edit_leaderboard(year: int, month: int) -> list[dict]:
@@ -97,22 +102,52 @@ def send_monthly_leaderboard_emails() -> LeaderboardSendReport:
     # Sorted so that the sending order does not depend on the set order
     recipient_emails = sorted(editor_emails | new_user_emails | staff_emails)
 
-    msg = build_monthly_leaderboard_email(year, month)
-    sent, failed_emails = _send_to_each(msg, recipient_emails)
+    valid_emails, skipped_emails = _split_valid(recipient_emails)
 
-    failed_user_ids = list(
-        User.objects.filter(email__in=failed_emails)
-        .order_by("id")
-        .values_list("id", flat=True)
-    )
+    msg = build_monthly_leaderboard_email(year, month)
+    sent, failed_emails = _send_to_each(msg, valid_emails)
+
     summary = (
         f"{sent} {'envoyé' if sent <= 1 else 'envoyés'}, "
-        f"{len(failed_emails)} en échec pour {label}"
+        f"{len(failed_emails)} en échec"
     )
+    if skipped_emails:
+        summary += (
+            f", {len(skipped_emails)} "
+            f"{'ignorée' if len(skipped_emails) <= 1 else 'ignorées'} (adresse invalide)"
+        )
+    summary += f" pour {label}"
     return LeaderboardSendReport(
         summary=summary,
         failed_count=len(failed_emails),
-        failed_user_ids=failed_user_ids,
+        failed_user_ids=_user_ids(failed_emails),
+        skipped_count=len(skipped_emails),
+        skipped_user_ids=_user_ids(skipped_emails),
+    )
+
+
+def _split_valid(emails: list[str]) -> tuple[list[str], list[str]]:
+    """
+    Splits emails into well-formed ones and malformed ones (Django validate_email).
+    A malformed address makes Django raise at sending time: it is not tried.
+    """
+    valid: list[str] = []
+    invalid: list[str] = []
+    for email in emails:
+        try:
+            validate_email(email)
+        except ValidationError:
+            invalid.append(email)
+        else:
+            valid.append(email)
+    return valid, invalid
+
+
+def _user_ids(emails: list[str]) -> list[int]:
+    return list(
+        User.objects.filter(email__in=emails)
+        .order_by("id")
+        .values_list("id", flat=True)
     )
 
 

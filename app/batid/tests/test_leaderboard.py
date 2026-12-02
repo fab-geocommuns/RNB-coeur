@@ -475,6 +475,42 @@ class LeaderboardSendingTestCase(TestCase):
         )
         self.assertEqual(result.failed_user_ids, [self.staff["carol@example.com"].id])
 
+    @patch("batid.tasks.notify_tech")
+    def test_invalid_address_is_skipped(self, notify):
+        """
+        Input: a staff member with a malformed address ("dan@example") sits in the
+        middle of the 7 recipients; the task runs.
+        Expected: the malformed address is not tried; each of the 6 others gets
+        exactly 1 email; the summary counts 1 ignored address and the Tchap alert
+        gives the user's id, never an address.
+        """
+        dan = User.objects.create(
+            username="dan",
+            email="dan@example",
+            is_staff=True,
+            date_joined=datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc),
+        )
+
+        result = send_monthly_leaderboard_emails_task.apply()
+
+        summary = (
+            f"6 envoyés, 0 en échec, 1 ignorée (adresse invalide) "
+            f"pour {self.month_label}"
+        )
+        self.assertEqual(result.result, summary)
+        self.assertEqual(self.received_by("dan@example"), 0)
+        for email in self.all_emails:
+            self.assertEqual(self.received_by(email), 1, email)
+        notify.assert_called_once_with(
+            level=TchapLevel.ALERT,
+            title="Mail mensuel du classement",
+            details=[
+                ("Bilan", summary),
+                ("Utilisateurs à l'adresse invalide (id)", str(dan.id)),
+            ],
+        )
+        self.assertNotIn("@", str(notify.call_args))
+
     def test_all_emails_use_one_connection(self):
         """
         Input: 6 recipients, no SMTP error.

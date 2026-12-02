@@ -628,9 +628,17 @@ def send_monthly_leaderboard_emails():
                 ", ".join(str(user_id) for user_id in report.failed_user_ids),
             )
         )
+    if report.skipped_user_ids:
+        details.append(
+            (
+                "Utilisateurs à l'adresse invalide (id)",
+                ", ".join(str(user_id) for user_id in report.skipped_user_ids),
+            )
+        )
+    has_problem = report.failed_count or report.skipped_count
     try:
         notify_tech(
-            level=TchapLevel.ALERT if report.failed_count else TchapLevel.SUCCESS,
+            level=TchapLevel.ALERT if has_problem else TchapLevel.SUCCESS,
             title="Mail mensuel du classement",
             details=details,
         )
