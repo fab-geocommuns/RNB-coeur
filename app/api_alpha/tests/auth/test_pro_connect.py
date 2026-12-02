@@ -372,17 +372,27 @@ class CallbackTest(APITestCase):
         "api_alpha.endpoints.auth.pro_connect.exchange_code_for_tokens",
         return_value=("fake-access-token", "fake-id-token"),
     )
-    def test_callback_updates_last_login(
+    def test_exchange_updates_last_login(
         self, mock_exchange, mock_verify, mock_userinfo, mock_siren
     ):
-        """Successful callback sets last_login on the authenticated user."""
+        """Successful callback: last_login still None, the login is not done yet.
+        Then the returned code exchanged on /exchange/: last_login is set."""
         from django.contrib.auth.models import Group, User
 
         Group.objects.get_or_create(name="Contributors")
 
-        self._call_callback()
+        response = self._call_callback()
 
         user = User.objects.get(email="agent@gouv.fr")
+        self.assertIsNone(user.last_login)
+
+        code = parse_qs(urlparse(response["Location"]).query)["code"][0]
+        exchange = self.client.post(
+            "/api/alpha/auth/pro_connect/exchange/", {"code": code}, format="json"
+        )
+
+        self.assertEqual(exchange.status_code, 200)
+        user.refresh_from_db()
         self.assertIsNotNone(user.last_login)
 
     @mock.patch(
