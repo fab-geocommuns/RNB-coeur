@@ -39,8 +39,10 @@ from rest_framework.views import APIView
 class SingleBuildingHistory(RNBLoggingMixin, APIView):
     def get(self, request, rnb_id):
 
+        rnb_id = clean_rnb_id(rnb_id)
+
         # check the building exists
-        get_object_or_404(Building, rnb_id=clean_rnb_id(rnb_id))
+        get_object_or_404(Building, rnb_id=rnb_id)
 
         rows = get_bdg_history(rnb_id=rnb_id)
 
