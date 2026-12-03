@@ -8,6 +8,7 @@ from api_alpha.validators import (
     BdgInADSValidator,
     ads_validate_rnbid,
 )
+from batid.exceptions import InvalidWGS84Geometry
 from batid.models import (
     ADS,
     Address,
@@ -21,7 +22,7 @@ from batid.services.bdg_status import BuildingStatus
 from batid.services.email import build_activate_account_email
 from batid.services.rnb_id import clean_rnb_id
 from batid.services.user import get_user_id_b64
-from batid.utils.geo import compute_shape_area
+from batid.utils.geo import assert_coords_in_wgs84_bounds, compute_extent_area
 from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.contrib.auth.password_validation import validate_password
@@ -162,16 +163,47 @@ class OgcBuildingQuerySerializer(serializers.Serializer):
 
 class ListBuildingQuerySerializer(serializers.Serializer):
     insee_code = serializers.CharField(required=False, min_length=5, max_length=5)
-    status = serializers.ChoiceField(
-        choices=BuildingStatus.ALL_TYPES_KEYS + ["all"],
-        required=False,
-    )
+    # "all", or one or more statuses separated by commas.
+    # An empty value ("status=") is treated as absent by DRF and never reaches
+    # validate_status: see the view.
+    status = serializers.CharField(required=False)
     cle_interop_ban = serializers.CharField(required=False)
+    ban_id = serializers.UUIDField(required=False)
     with_plots = serializers.IntegerField(required=False, min_value=0, max_value=1)
-    format = serializers.ChoiceField(choices=["json", "geojson"], required=False)
+    # Case-insensitive, like the view and the single building endpoint
+    format = serializers.CharField(required=False)
     limit = serializers.IntegerField(required=False, min_value=1, max_value=100)
     bbox = serializers.CharField(required=False)
     bb = serializers.CharField(required=False)
+
+    def validate_status(self, value):
+        """Return the statuses, stripped and deduplicated, joined by commas."""
+        # dict.fromkeys removes duplicates and keeps the order
+        statuses = list(dict.fromkeys(s.strip() for s in value.split(",")))
+        if statuses == ["all"]:
+            return "all"
+
+        if "all" in statuses:
+            raise serializers.ValidationError(
+                "La valeur « all » ne se combine pas avec d'autres statuts."
+            )
+
+        unknown = [s for s in statuses if s not in BuildingStatus.ALL_TYPES_KEYS]
+        if unknown:
+            names = ", ".join(f"« {s} »" for s in unknown)
+            raise serializers.ValidationError(
+                f"Statut(s) inconnu(s) : {names}. Valeurs possibles : "
+                f"{', '.join(BuildingStatus.ALL_TYPES_KEYS)} ou all."
+            )
+        return ",".join(statuses)
+
+    def validate_format(self, value):
+        if value.lower() not in ("json", "geojson"):
+            raise serializers.ValidationError(
+                f"« {value} » n'est pas un choix valide. "
+                "Valeurs possibles : json ou geojson."
+            )
+        return value.lower()
 
     def validate_bbox(self, value):
         return bbox_validator(value)
@@ -200,14 +232,20 @@ class ListBuildingQuerySerializer(serializers.Serializer):
                 "Vous devez choisir soit 'bbox' soit 'bb'. Choisissez plutot 'bbox'."
             )
 
+        if data.get("cle_interop_ban") and data.get("ban_id"):
+            raise serializers.ValidationError(
+                "Vous devez choisir soit 'cle_interop_ban' soit 'ban_id'."
+            )
+
         if (
             not data.get("bbox")
             and not data.get("bb")
             and not data.get("insee_code")
             and not data.get("cle_interop_ban")
+            and not data.get("ban_id")
         ):
             raise serializers.ValidationError(
-                "Choisissez au moins un paramêtre de filtrage parmi 'bbox', 'insee_code' ou 'cle_interop_ban'."
+                "Choisissez au moins un paramètre de filtrage parmi 'bbox', 'insee_code', 'cle_interop_ban' ou 'ban_id'."
             )
 
         return data
@@ -348,10 +386,24 @@ class BuildingIntersectQuerySerializer(serializers.Serializer):
         # expected downstream by the comparison with the buildings footprints.
         geom.srid = 4326
 
-        area_m2 = compute_shape_area(geom)
-        if area_m2 > INTERSECT_MAX_POLYGON_AREA_M2:
+        try:
+            assert_coords_in_wgs84_bounds(geom)
+        except InvalidWGS84Geometry as e:
+            raise serializers.ValidationError(e.api_message_with_details())
+
+        # The database reads a polygon crossing the antimeridian the long way round,
+        # as a band over all longitudes.
+        x_min, _, x_max, _ = geom.extent
+        if x_max - x_min > 180:
             raise serializers.ValidationError(
-                "Le polygone fourni est trop grand (aire maximale : 1 km²)"
+                "L'emprise en longitude du polygone dépasse 180° (polygone trop large ou traversant l'antiméridien)"
+            )
+
+        # The database filters candidates on the bounding box: bound the box, not the
+        # polygon. "not <=" also refuses a nan or infinite area.
+        if not compute_extent_area(geom) <= INTERSECT_MAX_POLYGON_AREA_M2:
+            raise serializers.ValidationError(
+                "L'emprise du polygone (rectangle englobant) est trop grande (aire maximale : 1 km²)"
             )
 
         return geom
@@ -361,6 +413,7 @@ class BuildingAddressQuerySerializer(serializers.Serializer):
     q = serializers.CharField(required=False)
     min_score = serializers.FloatField(required=False)
     cle_interop_ban = serializers.CharField(required=False)
+    ban_id = serializers.UUIDField(required=False)
 
     def validate_min_score(self, min_score):
         if min_score < 0 or min_score > 1:
@@ -369,14 +422,14 @@ class BuildingAddressQuerySerializer(serializers.Serializer):
 
     def validate(self, data):
         # one (and only one) field is required
-        if (data.get("q") is None and data.get("cle_interop_ban") is None) or (
-            data.get("q") is not None and data.get("cle_interop_ban") is not None
-        ):
+        search_params = ("q", "cle_interop_ban", "ban_id")
+        if sum(data.get(param) is not None for param in search_params) != 1:
             raise serializers.ValidationError(
-                "Vous devez définir soit 'q' soit 'cle_interop_ban'."
+                "Vous devez définir un et un seul paramètre parmi 'q', 'cle_interop_ban' et 'ban_id'."
             )
 
-        if data.get("cle_interop_ban") and data.get("min_score"):
+        # "in" rather than a truthiness test: min_score=0 must be refused too
+        if "min_score" in data and data.get("q") is None:
             raise serializers.ValidationError(
                 "'min_score' n'est pertinent qu'avec une adresse textuelle"
             )
