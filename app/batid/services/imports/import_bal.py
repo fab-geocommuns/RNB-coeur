@@ -10,6 +10,7 @@ from batid.exceptions import (
     BalAddressConflict,
     BANBadRequest,
     BANBadResultType,
+    BANCleInteropConflict,
     BANUnknownCleInterop,
 )
 from batid.models import Address, Building, BuildingImport
@@ -251,13 +252,6 @@ def find_address_to_link(bal_address: BalAddress) -> Optional[Address]:
     return None
 
 
-def _create_address(cle_interop: str) -> Address:
-    """Create the address from the BAN API. Raises the BAN API errors."""
-    Address.add_new_address_from_ban_api(cle_interop)
-    # The BAN may give the key in another case
-    return Address.objects.get(cle_interop__iexact=cle_interop)
-
-
 def _match_bdg_intersecting(cursor, address_point: Point) -> Optional[str]:
 
     on_bdg_sql = """
@@ -368,10 +362,11 @@ def find_and_update_bdg(
     2. the local address is found (see find_address_to_link);
     3. the link is dropped if it exists or has existed: an import can not undo
        a contribution removing it;
-    4. a missing address is created from the BAN API;
+    4. a missing address is created from the BAN API (see
+       Address.add_new_address_from_ban_api);
     5. the address is added to the building.
     Returns the updated building, None if no link is created. Raises
-    BalAddressConflict and the BAN API errors.
+    BalAddressConflict, BANCleInteropConflict and the BAN API errors.
     """
     bdg_to_link = find_bdg_to_link(bal_address.point)
     if bdg_to_link is None:
@@ -385,7 +380,11 @@ def find_and_update_bdg(
         return None
 
     if address is None:
-        address = _create_address(bal_address.cle_interop)
+        # Fetched by its BAN ID first, kept on the address only if its city has
+        # reliable BAN IDs
+        address = Address.add_new_address_from_ban_api(
+            bal_address.cle_interop, bal_address.ban_id
+        )
 
     bdg_addresses = (
         Address.cle_interop_from_internal_ids(bdg_to_link.addresses_internal_id) or []
@@ -424,6 +423,7 @@ def process_batch(batch: list, bdg_import: BuildingImport) -> tuple[int, int]:
                 BANUnknownCleInterop,
                 BANBadRequest,
                 BANBadResultType,
+                BANCleInteropConflict,
             ) as _:
                 refused_count += 1
                 continue

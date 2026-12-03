@@ -8,6 +8,7 @@ from batid.services.imports.import_bal import (
     BalAddress,
     create_dpt_bal_rnb_links,
     find_address_to_link,
+    find_and_update_bdg,
     row_ban_id,
 )
 from batid.tests.factories.users import UserFactory
@@ -205,3 +206,24 @@ class BalImportWithBanIdsTestCase(TestCase):
         self.assertEqual(report.building_refused_count, 1)
 
         new_address_mock.assert_not_called()
+
+    @patch("batid.models.Address.add_new_address_from_ban_api")
+    def test_missing_address_created_with_its_ban_id(self, new_address_mock):
+        """
+        Input: a BAL row with a BAN ID on a building; no local address holds its
+        BAN ID nor its key.
+        Expected: the address is created from the BAN API with the row key and
+        BAN ID, and linked to the building.
+        """
+        created = Address(cle_interop=KEY, ban_id=BAN_ID)
+        new_address_mock.side_effect = lambda *args: created.save() or created
+        Building.objects.create(rnb_id="ONE", status="constructed", shape=square(1.0, 45.0))
+
+        bdg = find_and_update_bdg(bal_address(), 0)
+
+        new_address_mock.assert_called_once_with(KEY, BAN_ID)
+        self.assertEqual(bdg.rnb_id, "ONE")
+        self.assertEqual(
+            Building.objects.get(rnb_id="ONE").addresses_internal_id,
+            [created.internal_id],
+        )
