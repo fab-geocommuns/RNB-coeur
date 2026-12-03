@@ -8,11 +8,12 @@ from batid.exceptions import (
     NotEnoughBuildings,
     OperationOnInactiveBuilding,
 )
-from batid.models import Address, Building
+from batid.models import Address, Building, City
 from batid.tests.factories.users import ContributorUserFactory
 from batid.tests.helpers import addresses_cle_interop, coords_to_mp_geom
 from batid.utils.misc import ext_ids_equal
 from django.contrib.gis.geos import GEOSGeometry
+from django.core.cache import cache
 from django.db.utils import IntegrityError
 from django.test import TestCase, override_settings
 
@@ -1157,29 +1158,33 @@ class TestCreateNewBuildingMarkedAsCorrect(TestCase):
 
 
 class TestSaveNewAddress(TestCase):
-    def test_save_new_address_stores_ban_id(self):
-        ban_id = "b4f1d2a3-5e6f-7a8b-9c0d-1e2f3a4b5c6d"
-        data = {
-            "type": "numero",
-            "cleInterop": "01001_0001_00001",
-            "lon": 5.123,
-            "lat": 46.456,
-            "numero": "1",
-            "suffixe": "bis",
-            "voie": {"nomVoie": "Rue de la Paix"},
-            "commune": {"nom": "Bourg-en-Bresse", "code": "01001"},
-            "codePostal": "01000",
-            "banId": ban_id,
-        }
+    DATA = {
+        "type": "numero",
+        "cleInterop": "01001_0001_00001",
+        "lon": 5.123,
+        "lat": 46.456,
+        "numero": "1",
+        "suffixe": "bis",
+        "voie": {"nomVoie": "Rue de la Paix"},
+        "commune": {"nom": "Bourg-en-Bresse", "code": "01001"},
+        "codePostal": "01000",
+        "banId": "b4f1d2a3-5e6f-7a8b-9c0d-1e2f3a4b5c6d",
+    }
 
-        Address.save_new_address(data)
+    def setUp(self):
+        cache.clear()
 
-        address = Address.objects.get(cle_interop="01001_0001_00001")
+    def test_save_new_address_ignores_unreliable_ban_id(self):
+        """
+        Input: BAN lookup data with a banId, its city 01001 is not in the City
+        table (BAN IDs not reliable).
+        Expected: the address is created and returned with its fields, without
+        BAN ID.
+        """
+        address = Address.save_new_address(self.DATA)
 
-        # We disabled BAN id import for now since it creates duplicates and should be treated globally, so we expect ban_id to be None for all addresses
-        # self.assertEqual(str(address.ban_id), ban_id)
+        self.assertEqual(address, Address.objects.get(cle_interop="01001_0001_00001"))
         self.assertIsNone(address.ban_id)
-
         self.assertEqual(address.source, "ban")
         self.assertEqual(address.street_number, "1")
         self.assertEqual(address.street_rep, "bis")
@@ -1188,7 +1193,22 @@ class TestSaveNewAddress(TestCase):
         self.assertEqual(address.city_zipcode, "01000")
         self.assertEqual(address.city_insee_code, "01001")
 
+    def test_save_new_address_stores_reliable_ban_id(self):
+        """
+        Input: BAN lookup data with a banId, its city 01001 has reliable BAN IDs.
+        Expected: the address is created with this BAN ID.
+        """
+        City.objects.create(code_insee="01001", name="A", has_reliable_ban_ids=True)
+
+        address = Address.save_new_address(self.DATA)
+
+        self.assertEqual(address.ban_id, uuid.UUID(self.DATA["banId"]))
+
     def test_save_new_address_rejects_non_numero_type(self):
+        """
+        Input: BAN lookup data of type "voie".
+        Expected: BANBadResultType.
+        """
         data = {
             "type": "voie",
             "cleInterop": "01001_0001",
