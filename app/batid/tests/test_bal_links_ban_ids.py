@@ -217,7 +217,9 @@ class BalImportWithBanIdsTestCase(TestCase):
         """
         created = Address(cle_interop=KEY, ban_id=BAN_ID)
         new_address_mock.side_effect = lambda *args: created.save() or created
-        Building.objects.create(rnb_id="ONE", status="constructed", shape=square(1.0, 45.0))
+        Building.objects.create(
+            rnb_id="ONE", status="constructed", shape=square(1.0, 45.0)
+        )
 
         bdg = find_and_update_bdg(bal_address(), 0)
 
