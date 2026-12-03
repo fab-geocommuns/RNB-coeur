@@ -21,6 +21,11 @@ class BANBadResultType(Exception):
     """BAN result has not the expected type (ie 'voie' instead of 'numero')"""
 
 
+class BANCleInteropConflict(Exception):
+    """The BAN gives an interop key to an address, while a local address holding
+    this key (whatever its case) has another BAN ID"""
+
+
 class BanFileDuplicateBanIdError(Exception):
     """The BAN file of a department holds the same reliable BAN ID on several rows"""
 
