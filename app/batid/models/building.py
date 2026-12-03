@@ -535,8 +535,7 @@ class Building(BuildingAbstract):
                 )
 
         if addresses_cle_interop is not None:
-            Address.add_addresses_to_db_if_needed(addresses_cle_interop)
-            addresses_internal_id = Address.internal_ids_from_cle_interop(
+            addresses_internal_id = Address.internal_ids_creating_if_needed(
                 addresses_cle_interop
             )
 
@@ -677,15 +676,13 @@ class Building(BuildingAbstract):
         if is_valid:
             SummerChallenge.score_validation(user, point, rnb_id, event_id)
 
-        if addresses_cle_interop is not None and len(addresses_cle_interop) > 0:
-            Address.add_addresses_to_db_if_needed(addresses_cle_interop)
-
-            # Summer Challenge!
-            SummerChallenge.score_address(user, point, rnb_id, event_id)
-
-        addresses_internal_id = Address.internal_ids_from_cle_interop(
+        addresses_internal_id = Address.internal_ids_creating_if_needed(
             addresses_cle_interop
         )
+
+        if addresses_internal_id:
+            # Summer Challenge!
+            SummerChallenge.score_address(user, point, rnb_id, event_id)
 
         building = Building(
             rnb_id=rnb_id,
@@ -734,9 +731,7 @@ class Building(BuildingAbstract):
             if ext_id not in merged_ext_ids[i + 1 :]
         ]
 
-        if addresses_cle_interop is not None:
-            Address.add_addresses_to_db_if_needed(addresses_cle_interop)
-        addresses_internal_id = Address.internal_ids_from_cle_interop(
+        addresses_internal_id = Address.internal_ids_creating_if_needed(
             addresses_cle_interop
         )
 
@@ -862,8 +857,9 @@ class Building(BuildingAbstract):
             status: str, addresses_cle_interop: list[str], shape: str
         ):
             addresses_cle_interop = list(set(addresses_cle_interop))
-            if addresses_cle_interop is not None:
-                Address.add_addresses_to_db_if_needed(addresses_cle_interop)
+            addresses_internal_id = Address.internal_ids_creating_if_needed(
+                addresses_cle_interop
+            )
             geos_shape = GEOSGeometry(shape)
             assert_shape_is_valid(geos_shape)
             if self.shape:
@@ -880,9 +876,7 @@ class Building(BuildingAbstract):
             child_building.event_user = user
             child_building.event_origin = event_origin
             child_building.parent_buildings = [self.rnb_id]
-            child_building.addresses_internal_id = (
-                Address.internal_ids_from_cle_interop(addresses_cle_interop)
-            )
+            child_building.addresses_internal_id = addresses_internal_id
             child_building.shape = geos_shape
             child_building.point = geos_shape.point_on_surface
             child_building.ext_ids = self.ext_ids
