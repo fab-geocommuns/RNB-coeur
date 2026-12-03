@@ -3,6 +3,7 @@ import uuid
 from unittest import mock
 
 from batid.models import Address, Building, Contribution, SummerChallenge, Trophy
+from batid.models.others import BAN_API_TIMEOUT
 from batid.tests.factories.users import ContributorUserFactory
 from batid.tests.helpers import addresses_cle_interop
 from django.test import override_settings
@@ -146,6 +147,10 @@ class BuildingPostTest(APITestCase):
     @override_settings(MAX_BUILDING_AREA=float("inf"))
     @mock.patch("batid.models.requests.get")
     def test_create_building_ban_is_down(self, get_mock):
+        """
+        Input: creation with an address unknown locally, the BAN lookup answers 500.
+        Expected: 503, the key was looked up with the BAN API timeout.
+        """
         get_mock.return_value.status_code = 500
         cle_interop = "33063_9115_00012_bis"
         get_mock.return_value.json.return_value = {
@@ -167,7 +172,8 @@ class BuildingPostTest(APITestCase):
 
         self.assertEqual(r.status_code, 503)
         get_mock.assert_called_with(
-            f"https://plateforme.adresse.data.gouv.fr/lookup/{cle_interop}"
+            f"https://plateforme.adresse.data.gouv.fr/lookup/{cle_interop}",
+            timeout=BAN_API_TIMEOUT,
         )
 
     @override_settings(MAX_BUILDING_AREA=float("inf"))
