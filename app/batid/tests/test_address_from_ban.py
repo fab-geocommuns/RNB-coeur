@@ -1,6 +1,7 @@
 from unittest import mock
 from uuid import UUID
 
+import requests
 from batid.exceptions import (
     BANAPIDown,
     BANBadRequest,
@@ -8,6 +9,7 @@ from batid.exceptions import (
     BANUnknownCleInterop,
 )
 from batid.models import Address, Building, City
+from batid.models.others import BAN_API_TIMEOUT
 from batid.tests.factories.users import ContributorUserFactory
 from django.contrib.gis.geos import GEOSGeometry, Point
 from django.core.cache import cache
@@ -180,7 +182,7 @@ class AddAddressToDbIfNeededFromBanTest(TestCase):
 
         result = Address.add_address_to_db_if_needed(key)
 
-        get_mock.assert_called_once_with(f"{LOOKUP_URL}{key}")
+        get_mock.assert_called_once_with(f"{LOOKUP_URL}{key}", timeout=BAN_API_TIMEOUT)
         self.assertEqual(result.cle_interop, key)
         self.assertEqual(result.ban_id, UUID(BAN_ID))
         self.assertEqual(result.street, "Avenue de Ségur")
@@ -337,6 +339,19 @@ class AddAddressToDbIfNeededFromBanTest(TestCase):
             Address.add_address_to_db_if_needed(key, ban_id=BAN_ID)
         self.assertEqual(Address.objects.count(), 1)
 
+    def test_ban_api_timeout(self, get_mock):
+        """
+        Input: unknown key, the BAN lookup times out.
+        Expected: BANAPIDown, the request was made with BAN_API_TIMEOUT.
+        """
+        get_mock.side_effect = requests.Timeout
+
+        with self.assertRaises(BANAPIDown):
+            Address.add_address_to_db_if_needed("75107_8909_00002_b")
+        get_mock.assert_called_once_with(
+            f"{LOOKUP_URL}75107_8909_00002_b", timeout=BAN_API_TIMEOUT
+        )
+
     def test_ban_api_down(self, get_mock):
         """
         Input: unknown BAN_ID, /api/address/ answers 500.
@@ -352,6 +367,46 @@ class AddAddressToDbIfNeededFromBanTest(TestCase):
 
 @mock.patch("batid.models.others.requests.get")
 class BuildingAddressesInAnotherCaseTest(TestCase):
+    SHAPE = GEOSGeometry(
+        "POLYGON((2.3100 48.8500, 2.3102 48.8500, 2.3102 48.8502, "
+        "2.3100 48.8502, 2.3100 48.8500))",
+        srid=4326,
+    )
+
+    def test_update_with_key_in_another_case_is_a_no_op(self, get_mock):
+        """
+        Input: a validated building linked to "75107_8909_00002_b", updated with
+        addresses_cle_interop=["75107_8909_00002_B"] and no other change.
+        Expected: nothing happens: same event_id, validated_by kept, no BAN
+        query.
+        """
+        address = create_address("75107_8909_00002_b")
+        user = ContributorUserFactory()
+        building = Building.create_new(
+            user=user,
+            event_origin={"source": "test"},
+            status="constructed",
+            addresses_cle_interop=["75107_8909_00002_b"],
+            shape=self.SHAPE,
+            ext_ids=[],
+            is_valid=True,
+        )
+        building.refresh_from_db()
+        event_id = building.event_id
+
+        building.update(
+            user=user,
+            event_origin={"source": "test"},
+            status=None,
+            addresses_cle_interop=["75107_8909_00002_B"],
+        )
+
+        building.refresh_from_db()
+        self.assertEqual(building.event_id, event_id)
+        self.assertEqual(building.validated_by, [user.id])
+        self.assertEqual(building.addresses_internal_id, [address.internal_id])
+        get_mock.assert_not_called()
+
     def test_create_new_with_key_in_another_case(self, get_mock):
         """
         Input: Building.create_new with key "75107_8909_00002_B", a local
@@ -367,11 +422,7 @@ class BuildingAddressesInAnotherCaseTest(TestCase):
             event_origin={"source": "test"},
             status="constructed",
             addresses_cle_interop=["75107_8909_00002_B"],
-            shape=GEOSGeometry(
-                "POLYGON((2.3100 48.8500, 2.3102 48.8500, 2.3102 48.8502, "
-                "2.3100 48.8502, 2.3100 48.8500))",
-                srid=4326,
-            ),
+            shape=self.SHAPE,
             ext_ids=[],
         )
 
