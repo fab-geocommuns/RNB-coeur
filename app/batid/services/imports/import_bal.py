@@ -1,14 +1,19 @@
 import csv
 import logging
+import re
 import uuid
+from dataclasses import dataclass
 from typing import Optional
+from uuid import UUID
 
 from batid.exceptions import (
+    BalAddressConflict,
     BANBadRequest,
     BANBadResultType,
     BANUnknownCleInterop,
 )
 from batid.models import Address, Building, BuildingImport
+from batid.services.ban_address import resolve_ban_address
 from batid.services.bdg_status import BuildingStatus
 from batid.services.imports import building_import_history
 from batid.services.RNB_team_user import get_RNB_team_user
@@ -20,6 +25,20 @@ from django.contrib.gis.geos import Point
 from django.db import connection, transaction
 
 logger = logging.getLogger(__name__)
+
+# The BAL files give the BAN IDs in the uid_adresse column, eg
+# " @a:<address BAN ID> @v:<street BAN ID> @c:<city BAN ID>". The column is
+# empty for the cities whose BAL holds no BAN ID.
+UID_ADRESSE_BAN_ID = re.compile(r"@a:(\S+)")
+
+
+@dataclass(frozen=True)
+class BalAddress:
+    """The address of a BAL file row"""
+
+    point: Point
+    cle_interop: str
+    ban_id: Optional[UUID]
 
 
 def create_all_bal_links_tasks(dpts: list):
@@ -118,13 +137,13 @@ def create_dpt_bal_rnb_links(src_params: dict, bulk_launch_uuid=None):
 
     for row in filtered_rows:
 
-        address_point = Point(
-            float(row["long"]),
-            float(row["lat"]),
-            srid=4326,
+        bal_address = BalAddress(
+            point=Point(float(row["long"]), float(row["lat"]), srid=4326),
+            cle_interop=row["cle_interop"],
+            ban_id=row_ban_id(row),
         )
 
-        batch.append((address_point, row["cle_interop"]))
+        batch.append(bal_address)
         if len(batch) >= 1000:
             batch_num += 1
             updated, refused = process_batch(batch, building_import)
@@ -156,8 +175,25 @@ def create_dpt_bal_rnb_links(src_params: dict, bulk_launch_uuid=None):
     }
 
 
-def find_bdg_to_link(address_point: Point, cle_interop: str) -> Optional[Building]:
+def row_ban_id(row: dict) -> Optional[UUID]:
+    """The address BAN ID of a BAL file row, if any. An invalid one is
+    ignored."""
+    match = UID_ADRESSE_BAN_ID.search(row.get("uid_adresse") or "")
+    if not match:
+        return None
 
+    try:
+        return UUID(match.group(1))
+    except ValueError:
+        logger.warning(
+            "Invalid BAN ID %s ignored, BAL row %s", match.group(1), row["cle_interop"]
+        )
+        return None
+
+
+def find_bdg_to_link(address_point: Point) -> Optional[Building]:
+    """The single real building the address point falls on, or the single
+    building of its plot."""
     with connection.cursor() as cursor:
 
         # Simple Intersects approach first
@@ -171,17 +207,55 @@ def find_bdg_to_link(address_point: Point, cle_interop: str) -> Optional[Buildin
             matching_rnb_id = _match_bdg_on_plot(cursor, address_point)
 
     if matching_rnb_id is None:
-
-        # Still no match
-        # We give up
-
-        return None
-
-    # We do NOT want to create the bdg <> address link if the same link exists or has existed in the past
-    if _known_building_address_link(cle_interop, matching_rnb_id):
         return None
 
     return Building.objects.get(rnb_id=matching_rnb_id)
+
+
+def find_address_to_link(bal_address: BalAddress) -> Optional[Address]:
+    """
+    The local address of a BAL row, found as resolve_ban_address does: by its
+    BAN ID first, then by its key among the addresses without BAN ID. Without
+    BAN ID, by its key only.
+    Returns None if no local address matches and the key is free: the address
+    is to be created. Raises BalAddressConflict if the key is held by addresses
+    which can not be told apart, or by another address (another BAN ID).
+    """
+    match = resolve_ban_address(bal_address.cle_interop, bal_address.ban_id)
+    addresses = list(match.addresses.defer("ban_update_details"))
+
+    if len(addresses) > 1:
+        # The key is held in several cases (eg "abc" and "ABC"): the old
+        # behaviour, an exact key lookup, is kept
+        exact = [a for a in addresses if a.cle_interop == bal_address.cle_interop]
+        if len(exact) != 1:
+            raise BalAddressConflict(
+                f"BAL row {bal_address.cle_interop}: key held by internal_id="
+                f"{[a.internal_id for a in addresses]}"
+            )
+        return exact[0]
+
+    if addresses:
+        return addresses[0]
+
+    # Only possible with a BAN ID: the key is held by an address with another
+    # BAN ID, ie another address
+    holders = Address.objects.filter(cle_interop__iexact=bal_address.cle_interop)
+    if holders.exists():
+        raise BalAddressConflict(
+            f"BAL row {bal_address.cle_interop} (BAN ID {bal_address.ban_id}): key "
+            f"held by internal_id={list(holders.values_list('internal_id', flat=True))}"
+            f" with another BAN ID"
+        )
+
+    return None
+
+
+def _create_address(cle_interop: str) -> Address:
+    """Create the address from the BAN API. Raises the BAN API errors."""
+    Address.add_new_address_from_ban_api(cle_interop)
+    # The BAN may give the key in another case
+    return Address.objects.get(cle_interop__iexact=cle_interop)
 
 
 def _match_bdg_intersecting(cursor, address_point: Point) -> Optional[str]:
@@ -284,28 +358,48 @@ def _match_bdg_on_plot(cursor, address_point: Point) -> Optional[str]:
     return candidate_bdgs[0]["rnb_id"]
 
 
-def find_and_update_bdg(  # type: ignore[return]
-    address_point: Point, cle_interop: str, bdg_import_id: int
+def find_and_update_bdg(
+    bal_address: BalAddress, bdg_import_id: int
 ) -> Optional[Building]:
+    """
+    Link the address of a BAL row to the building it falls on:
+    1. the building is searched first: most rows have none, the address is not
+       looked up for them;
+    2. the local address is found (see find_address_to_link);
+    3. the link is dropped if it exists or has existed: an import can not undo
+       a contribution removing it;
+    4. a missing address is created from the BAN API;
+    5. the address is added to the building.
+    Returns the updated building, None if no link is created. Raises
+    BalAddressConflict and the BAN API errors.
+    """
+    bdg_to_link = find_bdg_to_link(bal_address.point)
+    if bdg_to_link is None:
+        return None
 
-    bdg_to_link = find_bdg_to_link(address_point, cle_interop)
+    address = find_address_to_link(bal_address)
 
-    if isinstance(bdg_to_link, Building):
+    if address is not None and _known_building_address_link(
+        address.internal_id, bdg_to_link.rnb_id
+    ):
+        return None
 
-        bdg_addresses = (
-            Address.cle_interop_from_internal_ids(bdg_to_link.addresses_internal_id)
-            or []
-        )
-        bdg_addresses.append(cle_interop)
+    if address is None:
+        address = _create_address(bal_address.cle_interop)
 
-        bdg_to_link.update(
-            user=get_RNB_team_user(),
-            event_origin={"source": "import", "id": bdg_import_id},
-            addresses_cle_interop=bdg_addresses,
-            status=None,
-        )
+    bdg_addresses = (
+        Address.cle_interop_from_internal_ids(bdg_to_link.addresses_internal_id) or []
+    )
+    bdg_addresses.append(address.cle_interop)
 
-        return bdg_to_link
+    bdg_to_link.update(
+        user=get_RNB_team_user(),
+        event_origin={"source": "import", "id": bdg_import_id},
+        addresses_cle_interop=bdg_addresses,
+        status=None,
+    )
+
+    return bdg_to_link
 
 
 def process_batch(batch: list, bdg_import: BuildingImport) -> tuple[int, int]:
@@ -314,16 +408,18 @@ def process_batch(batch: list, bdg_import: BuildingImport) -> tuple[int, int]:
 
         updated_count = 0
         refused_count = 0
-        for address_point, cle_interop in batch:
+        for bal_address in batch:
 
             try:
-                updated_bdg = find_and_update_bdg(
-                    address_point, cle_interop, bdg_import.id
-                )
+                updated_bdg = find_and_update_bdg(bal_address, bdg_import.id)
 
                 if isinstance(updated_bdg, Building):
                     updated_count += 1
             # BANAPIDown is not a refusal: it rolls the batch back and fails the task
+            except BalAddressConflict as conflict:
+                logger.info("BAL row refused: %s", conflict)
+                refused_count += 1
+                continue
             except (
                 BANUnknownCleInterop,
                 BANBadRequest,
@@ -346,20 +442,19 @@ def process_batch(batch: list, bdg_import: BuildingImport) -> tuple[int, int]:
     return updated_count, refused_count
 
 
-def _known_building_address_link(cle_interop: str, rnb_id: str) -> bool:
+def _known_building_address_link(address_internal_id: int, rnb_id: str) -> bool:
+    """Is or has the address ever been linked to the building?"""
 
     q = """
         select 1
         from batid_building_with_history as bdg
         where bdg.rnb_id = %(rnb_id)s
-        and (
-            select ad.internal_id from batid_address as ad where ad.cle_interop = %(cle_interop)s
-        ) = any(bdg.addresses_internal_id)
+        and %(address_internal_id)s = any(bdg.addresses_internal_id)
     """
 
     params = {
         "rnb_id": rnb_id,
-        "cle_interop": cle_interop,
+        "address_internal_id": address_internal_id,
     }
 
     with connection.cursor() as cursor:
