@@ -189,6 +189,8 @@ class DiffTest(TransactionTestCase):
                 "user_organization_name",
                 "user_organization_id",
                 "validated_by",
+                "addresses_cle_interop",
+                "addresses_ban_id",
             ],
         )
 
@@ -920,6 +922,101 @@ class DiffTest(TransactionTestCase):
         self.assertEqual(rows["2"]["addresses_id"], "[]")
         self.assertEqual(rows["3"]["addresses_id"], "")
 
+    def test_diff_addresses_cle_interop_and_ban_id(self):
+        """
+        Input: a building linked, in non-alphabetical order, to three addresses:
+        one with a ban_id, one without (in the middle), one with a ban_id; a
+        building with an empty addresses_internal_id; a building with a NULL one.
+        Expected: addresses_cle_interop equals addresses_id, and addresses_ban_id
+        holds three elements, the ban_id of each address at the same position and
+        null for the address without one; [] for the empty array and an empty
+        field for NULL, as for addresses_id.
+        """
+        ban_id_2 = "fd9736e8-9970-4127-84eb-f2886043c122"
+        ban_id_3 = "0b1c5e2a-3f7d-4a8e-9c21-6d4e8f0a1b23"
+        Address.objects.filter(cle_interop="ADDRESS_ID_2").update(ban_id=ban_id_2)
+        Address.objects.filter(cle_interop="ADDRESS_ID_3").update(ban_id=ban_id_3)
+        internal_id_by_cle = dict(
+            Address.objects.values_list("cle_interop", "internal_id")
+        )
+
+        Building.objects.create(rnb_id="t", event_type="creation")
+        threshold = Building.objects.get(rnb_id="t").sys_period.lower
+
+        Building.objects.create(
+            rnb_id="1",
+            event_type="creation",
+            addresses_internal_id=[
+                internal_id_by_cle["ADDRESS_ID_3"],
+                internal_id_by_cle["ADDRESS_ID_1"],
+                internal_id_by_cle["ADDRESS_ID_2"],
+            ],
+        )
+        Building.objects.create(
+            rnb_id="2", event_type="creation", addresses_internal_id=[]
+        )
+        Building.objects.create(
+            rnb_id="3", event_type="creation", addresses_internal_id=None
+        )
+
+        params = urlencode({"since": threshold.isoformat()})
+        r = self.client.get(f"/api/alpha/buildings/diff/?{params}")
+        self.assertEqual(r.status_code, 200)
+
+        diff_text = get_content_from_streaming_response(r)
+        rows = {row["rnb_id"]: row for row in csv.DictReader(io.StringIO(diff_text))}
+
+        self.assertEqual(
+            rows["1"]["addresses_cle_interop"],
+            '["ADDRESS_ID_3","ADDRESS_ID_1","ADDRESS_ID_2"]',
+        )
+        self.assertEqual(
+            rows["1"]["addresses_ban_id"], f'["{ban_id_3}",null,"{ban_id_2}"]'
+        )
+        self.assertEqual(rows["2"]["addresses_cle_interop"], "[]")
+        self.assertEqual(rows["2"]["addresses_ban_id"], "[]")
+        self.assertEqual(rows["3"]["addresses_cle_interop"], "")
+        self.assertEqual(rows["3"]["addresses_ban_id"], "")
+
+        for row in rows.values():
+            self.assertEqual(row["addresses_cle_interop"], row["addresses_id"])
+
+    def test_diff_address_ban_id_set_after_building_version(self):
+        """
+        Input: a building linked to an address without ban_id, then a ban_id given
+        to that address after the building version was created.
+        Expected: a diff starting after the building version is empty (an address
+        change does not bring the building into the diff), while a diff starting
+        before it shows the building with the address current ban_id.
+        """
+        address = Address.objects.get(cle_interop="ADDRESS_ID_1")
+
+        Building.objects.create(rnb_id="t", event_type="creation")
+        before_building = Building.objects.get(rnb_id="t").sys_period.lower
+
+        Building.objects.create(
+            rnb_id="1",
+            event_type="creation",
+            addresses_internal_id=[address.internal_id],
+        )
+        after_building = Building.objects.get(rnb_id="1").sys_period.lower
+
+        ban_id = "fd9736e8-9970-4127-84eb-f2886043c122"
+        address.ban_id = ban_id
+        address.save(update_fields=["ban_id"])
+
+        params = urlencode({"since": after_building.isoformat()})
+        r = self.client.get(f"/api/alpha/buildings/diff/?{params}")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(get_content_from_streaming_response(r), "")
+
+        params = urlencode({"since": before_building.isoformat()})
+        r = self.client.get(f"/api/alpha/buildings/diff/?{params}")
+        self.assertEqual(r.status_code, 200)
+        diff_text = get_content_from_streaming_response(r)
+        rows = {row["rnb_id"]: row for row in csv.DictReader(io.StringIO(diff_text))}
+        self.assertEqual(rows["1"]["addresses_ban_id"], f'["{ban_id}"]')
+
     def test_diff_download_leaves_no_export_thread(self):
         """
         Input: a building created after the 'since' threshold, and a diff request
@@ -1030,6 +1127,66 @@ class DiffTest(TransactionTestCase):
             ),
             "the export connection was not closed",
         )
+
+    @patch("api_alpha.endpoints.buildings.get_diff.SLICE_MAX_ROWS", 2)
+    def test_diff_spanning_several_slices(self):
+        """
+        Input: five buildings created one after the other after the 'since'
+        threshold, with slices shrunk to two rows, so the export takes three slices.
+        Expected: the CSV has a single header line, then each building exactly once,
+        in creation order.
+        """
+        Building.objects.create(rnb_id="B0", event_type="creation")
+        threshold = Building.objects.get(rnb_id="B0").sys_period.lower
+        created = [f"B{i}" for i in range(1, 6)]
+        for rnb_id in created:
+            Building.objects.create(rnb_id=rnb_id, event_type="creation")
+
+        params = urlencode({"since": threshold.isoformat()})
+        r = self.client.get(f"/api/alpha/buildings/diff/?{params}")
+
+        self.assertEqual(r.status_code, 200)
+        lines = get_content_from_streaming_response(r).splitlines()
+        self.assertTrue(lines[0].startswith("action,rnb_id,"))
+        rows = list(csv.DictReader(lines))
+        self.assertEqual([row["rnb_id"] for row in rows], created)
+
+    @patch("api_alpha.endpoints.buildings.get_diff.SLICE_MAX_ROWS", 2)
+    def test_diff_timestamp_shared_by_more_rows_than_a_slice(self):
+        """
+        Input: five buildings inserted in a single transaction, hence sharing the
+        same modification timestamp, then one more building, with slices shrunk to
+        two rows.
+        Expected: the rows sharing a timestamp are not split across slices: each of
+        the six buildings appears exactly once, after a single header line.
+        """
+        Building.objects.create(rnb_id="B0", event_type="creation")
+        threshold = Building.objects.get(rnb_id="B0").sys_period.lower
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO batid_building "
+                "(rnb_id, created_at, updated_at, sys_period, status, is_active, event_type) "
+                "SELECT 'T' || g, now(), now(), tstzrange(now(), NULL), "
+                "'constructed', true, 'creation' FROM generate_series(1, 5) g"
+            )
+        Building.objects.create(rnb_id="B6", event_type="creation")
+        tied = ["T1", "T2", "T3", "T4", "T5"]
+        self.assertEqual(
+            Building.objects.filter(rnb_id__in=tied)
+            .values("sys_period")
+            .distinct()
+            .count(),
+            1,
+        )
+
+        params = urlencode({"since": threshold.isoformat()})
+        r = self.client.get(f"/api/alpha/buildings/diff/?{params}")
+
+        self.assertEqual(r.status_code, 200)
+        lines = get_content_from_streaming_response(r).splitlines()
+        self.assertEqual(sum(line.startswith("action,") for line in lines), 1)
+        rows = list(csv.DictReader(lines))
+        self.assertEqual([row["rnb_id"] for row in rows], tied + ["B6"])
 
 
 class DiffInseeCodeTest(TransactionTestCase):
