@@ -22,6 +22,8 @@ from django.db.models.functions import Upper
 BAN_LOOKUP_URL = "https://plateforme.adresse.data.gouv.fr/lookup/"
 # Address by its BAN ID, in the BAN-plateforme format
 BAN_ADDRESS_URL = "https://plateforme.adresse.data.gouv.fr/api/address/"
+# Seconds before a BAN API request is given up (BANAPIDown)
+BAN_API_TIMEOUT = 30
 
 
 class BuildingAddressesInternalIdReadOnly(models.Model):
@@ -427,10 +429,19 @@ class Address(models.Model):
         return addresses[0] if addresses else None
 
     @staticmethod
+    def _ban_api_get(url: str) -> requests.Response:
+        """GET a BAN API URL. Raises BANAPIDown if the BAN cannot be reached or
+        does not answer within BAN_API_TIMEOUT."""
+        try:
+            return requests.get(url, timeout=BAN_API_TIMEOUT)
+        except (requests.ConnectionError, requests.Timeout):
+            raise BANAPIDown
+
+    @staticmethod
     def _fetch_ban_address_by_cle_interop(cle_interop: str) -> dict | None:
         """The BAN lookup of an interop key (case-sensitive), None if the BAN
         does not know it."""
-        r = requests.get(f"{BAN_LOOKUP_URL}{cle_interop}")
+        r = Address._ban_api_get(f"{BAN_LOOKUP_URL}{cle_interop}")
 
         if r.status_code == 200:
             return r.json()
@@ -451,7 +462,7 @@ class Address(models.Model):
         if the BAN ID is unknown or inactive, has no interop key, or if the
         lookup of its key returns another BAN ID.
         """
-        r = requests.get(f"{BAN_ADDRESS_URL}{ban_id}")
+        r = Address._ban_api_get(f"{BAN_ADDRESS_URL}{ban_id}")
 
         if r.status_code == 404:
             return None

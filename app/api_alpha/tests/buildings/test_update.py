@@ -12,6 +12,7 @@ from batid.models import (
     SummerChallenge,
     Trophy,
 )
+from batid.models.others import BAN_API_TIMEOUT
 from batid.tests.factories.users import ContributorUserFactory
 from batid.tests.helpers import addresses_cle_interop
 from django.contrib.gis.geos import GEOSGeometry
@@ -423,6 +424,11 @@ class BuildingPatchTest(APITestCase):
 
     @mock.patch("batid.models.requests.get")
     def test_new_address(self, get_mock):
+        """
+        Input: update with an address unknown locally, known to the BAN (no banId).
+        Expected: 204, the key was looked up with the BAN API timeout and the
+        address is created with the BAN fields.
+        """
         get_mock.return_value.status_code = 200
         cle_interop = "33063_9115_00012_bis"
         get_mock.return_value.json.return_value = {
@@ -457,7 +463,8 @@ class BuildingPatchTest(APITestCase):
         self.assertEqual(r.status_code, 204)
 
         get_mock.assert_called_with(
-            f"https://plateforme.adresse.data.gouv.fr/lookup/{cle_interop}"
+            f"https://plateforme.adresse.data.gouv.fr/lookup/{cle_interop}",
+            timeout=BAN_API_TIMEOUT,
         )
 
         address = Address.objects.get(cle_interop=cle_interop)
@@ -473,6 +480,10 @@ class BuildingPatchTest(APITestCase):
 
     @mock.patch("batid.models.requests.get")
     def test_new_address_BAN_is_down(self, get_mock):
+        """
+        Input: update with an address unknown locally, the BAN lookup answers 500.
+        Expected: 503, the key was looked up with the BAN API timeout.
+        """
         get_mock.return_value.status_code = 500
         cle_interop = "33063_9115_00012_bis"
         get_mock.return_value.json.return_value = {
@@ -493,11 +504,16 @@ class BuildingPatchTest(APITestCase):
 
         self.assertEqual(r.status_code, 503)
         get_mock.assert_called_with(
-            f"https://plateforme.adresse.data.gouv.fr/lookup/{cle_interop}"
+            f"https://plateforme.adresse.data.gouv.fr/lookup/{cle_interop}",
+            timeout=BAN_API_TIMEOUT,
         )
 
     @mock.patch("batid.models.requests.get")
     def test_new_address_BAN_unknown_id(self, get_mock):
+        """
+        Input: update with an address unknown locally, the BAN lookup answers 404.
+        Expected: 404, the key was looked up with the BAN API timeout.
+        """
         get_mock.return_value.status_code = 404
         cle_interop = "33063_9115_00012_bis"
         get_mock.return_value.json.return_value = {
@@ -518,11 +534,16 @@ class BuildingPatchTest(APITestCase):
 
         self.assertEqual(r.status_code, 404)
         get_mock.assert_called_with(
-            f"https://plateforme.adresse.data.gouv.fr/lookup/{cle_interop}"
+            f"https://plateforme.adresse.data.gouv.fr/lookup/{cle_interop}",
+            timeout=BAN_API_TIMEOUT,
         )
 
     @mock.patch("batid.models.requests.get")
     def test_new_address_not_good_type(self, get_mock):
+        """
+        Input: update with a key the BAN lookup gives as a street (type "rue").
+        Expected: 400, the key was looked up with the BAN API timeout.
+        """
         get_mock.return_value.status_code = 200
         cle_interop = "33063_9115"
         get_mock.return_value.json.return_value = {
@@ -556,7 +577,8 @@ class BuildingPatchTest(APITestCase):
 
         self.assertEqual(r.status_code, 400)
         get_mock.assert_called_with(
-            f"https://plateforme.adresse.data.gouv.fr/lookup/{cle_interop}"
+            f"https://plateforme.adresse.data.gouv.fr/lookup/{cle_interop}",
+            timeout=BAN_API_TIMEOUT,
         )
 
     @override_settings(MAX_BUILDING_AREA=float("inf"))
