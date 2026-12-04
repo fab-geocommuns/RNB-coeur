@@ -7,8 +7,10 @@ import batid.tests.helpers as helpers
 from batid.exceptions import BANAPIDown, BANUnknownCleInterop
 from batid.models import Address, Building, BuildingImport, Plot
 from batid.services.imports.import_bal import (
+    BalAddress,
     create_dpt_bal_rnb_links,
     filter_by_position,
+    find_and_update_bdg,
     find_bdg_to_link,
 )
 from batid.services.rnb_id import generate_rnb_id
@@ -378,7 +380,7 @@ class LinkSearch(TestCase):
             )
         )
 
-        bdg = find_bdg_to_link(address_point, "_")
+        bdg = find_bdg_to_link(address_point)
         self.assertEqual(bdg.rnb_id, "ISOLATED")
 
     def test_address_on_inactive_bdg(self):
@@ -417,7 +419,7 @@ class LinkSearch(TestCase):
             )
         )
 
-        bdg = find_bdg_to_link(address_point, "_")
+        bdg = find_bdg_to_link(address_point)
         self.assertEqual(bdg, None)
 
     def test_address_on_demolished_bdg(self):
@@ -456,7 +458,7 @@ class LinkSearch(TestCase):
             )
         )
 
-        bdg = find_bdg_to_link(address_point, "_")
+        bdg = find_bdg_to_link(address_point)
         self.assertIsNone(bdg)
 
     def test_address_close_to_bdg(self):
@@ -494,7 +496,7 @@ class LinkSearch(TestCase):
             )
         )
 
-        bdg = find_bdg_to_link(close_address_point, "_")
+        bdg = find_bdg_to_link(close_address_point)
         # self.assertEqual(bdg.rnb_id, "CLOSE")
         self.assertIsNone(bdg)
 
@@ -508,7 +510,7 @@ class LinkSearch(TestCase):
                 }
             )
         )
-        bdg = find_bdg_to_link(a_bit_too_far_address_point, "_")
+        bdg = find_bdg_to_link(a_bit_too_far_address_point)
         self.assertEqual(bdg, None)
 
         # This address point is far (8 meters) from the building
@@ -522,7 +524,7 @@ class LinkSearch(TestCase):
             )
         )
 
-        bdg = find_bdg_to_link(far_address_point, "_")
+        bdg = find_bdg_to_link(far_address_point)
         self.assertEqual(bdg, None)
 
     def test_point_ambiguous_point(self):
@@ -586,7 +588,7 @@ class LinkSearch(TestCase):
         # The point is very close to the two buildings
         # It is not possible to determine which one is the right one
         # We should return None
-        bdg = find_bdg_to_link(address_point, "_")
+        bdg = find_bdg_to_link(address_point)
 
         self.assertEqual(bdg, None)
 
@@ -639,13 +641,13 @@ class LinkSearch(TestCase):
         address_id = "1234"
 
         # Since the building had this address in the past, we should not link it
-        bdg = find_bdg_to_link(address_point, address_id)
+        bdg = find_and_update_bdg(BalAddress(address_point, address_id, None), 0)
         self.assertIsNone(bdg)
 
     def test_already_linked_bdg(self):
         """
         Input: a building currently linked to address "1234", and a BAL point on it for "1234".
-        Expected: find_bdg_to_link returns None (the link already exists).
+        Expected: find_and_update_bdg returns None (the link already exists).
         """
 
         address = Address.objects.create(
@@ -684,7 +686,7 @@ class LinkSearch(TestCase):
         address_id = "1234"
 
         # Since the building is already linked to the address, we should not link it again
-        bdg = find_bdg_to_link(address_point, address_id)
+        bdg = find_and_update_bdg(BalAddress(address_point, address_id, None), 0)
         self.assertIsNone(bdg)
 
     def test_address_on_plot(self):
@@ -1237,7 +1239,9 @@ class LinkSearch(TestCase):
         bdg.addresses_internal_id = [address.internal_id]
         bdg.save()
 
-        bdg = find_bdg_to_link(GEOSGeometry(json.dumps(address_point)), "DUMMY")
+        bdg = find_and_update_bdg(
+            BalAddress(GEOSGeometry(json.dumps(address_point)), "DUMMY", None), 0
+        )
         self.assertIsNone(bdg)
 
         # Third run : building has had the address in the past
@@ -1245,7 +1249,9 @@ class LinkSearch(TestCase):
         bdg.addresses_internal_id = []
         bdg.save()
 
-        bdg = find_bdg_to_link(GEOSGeometry(json.dumps(address_point)), "DUMMY")
+        bdg = find_and_update_bdg(
+            BalAddress(GEOSGeometry(json.dumps(address_point)), "DUMMY", None), 0
+        )
         self.assertIsNone(bdg)
 
     def test_bdg_on_giant_plot(self):
@@ -1369,7 +1375,7 @@ class LinkSearch(TestCase):
 
         # ###
         # 2. We search for the building to link to the address point
-        return find_bdg_to_link(address_point, "ANY_ADDRESS_ID")
+        return find_bdg_to_link(address_point)
 
 
 class FilterByPositionTest(TestCase):
