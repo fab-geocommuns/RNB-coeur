@@ -6,6 +6,7 @@ from batid.exceptions import (
     BANAPIDown,
     BANBadRequest,
     BANCleInteropConflict,
+    BANUnknownBanId,
     BANUnknownCleInterop,
 )
 from batid.models import Address, Building, City
@@ -76,7 +77,7 @@ def create_address(cle_interop, ban_id=None):
 
 
 @mock.patch("batid.models.others.requests.get")
-class AddAddressToDbIfNeededLocalTest(TestCase):
+class FetchOrCreateAddressLocalTest(TestCase):
     """The local addresses matching the key or the BAN ID are returned without
     querying the BAN API."""
 
@@ -87,7 +88,7 @@ class AddAddressToDbIfNeededLocalTest(TestCase):
         """
         address = create_address("75107_8909_00002_b")
 
-        result = Address.add_address_to_db_if_needed("75107_8909_00002_b")
+        result = Address.fetch_or_create_from_cle_interop("75107_8909_00002_b")
 
         self.assertEqual(result, address)
         get_mock.assert_not_called()
@@ -99,7 +100,7 @@ class AddAddressToDbIfNeededLocalTest(TestCase):
         """
         address = create_address("75107_8909_00002_b")
 
-        result = Address.add_address_to_db_if_needed("75107_8909_00002_B")
+        result = Address.fetch_or_create_from_cle_interop("75107_8909_00002_B")
 
         self.assertEqual(result, address)
         self.assertEqual(Address.objects.count(), 1)
@@ -113,22 +114,19 @@ class AddAddressToDbIfNeededLocalTest(TestCase):
         """
         address = create_address("75107_8909_00002_b", ban_id=BAN_ID)
 
-        result = Address.add_address_to_db_if_needed("75107_8909_00002_b")
+        result = Address.fetch_or_create_from_cle_interop("75107_8909_00002_b")
 
         self.assertEqual(result, address)
         get_mock.assert_not_called()
 
-    def test_ban_id_held_with_another_key(self, get_mock):
+    def test_ban_id_held_locally(self, get_mock):
         """
-        Input: key "75107_8909_00099" and BAN_ID, BAN_ID held by a local address
-        with key "75107_8909_00002_b".
-        Expected: the address holding BAN_ID is returned, no BAN query.
+        Input: BAN_ID (as a UUID), held by a local address.
+        Expected: this address is returned, no BAN query.
         """
         address = create_address("75107_8909_00002_b", ban_id=BAN_ID)
 
-        result = Address.add_address_to_db_if_needed(
-            "75107_8909_00099", ban_id=UUID(BAN_ID)
-        )
+        result = Address.fetch_or_create_from_ban_id(UUID(BAN_ID))
 
         self.assertEqual(result, address)
         get_mock.assert_not_called()
@@ -139,7 +137,7 @@ class AddAddressToDbIfNeededLocalTest(TestCase):
         Expected: BANBadRequest, no BAN query.
         """
         with self.assertRaises(BANBadRequest):
-            Address.add_address_to_db_if_needed("75107_8909_00002_b", ban_id="nope")
+            Address.fetch_or_create_from_ban_id("nope")
         get_mock.assert_not_called()
 
     def test_add_addresses_dedupes(self, get_mock):
@@ -159,7 +157,7 @@ class AddAddressToDbIfNeededLocalTest(TestCase):
 
 
 @mock.patch("batid.models.others.requests.get")
-class AddAddressToDbIfNeededFromBanTest(TestCase):
+class FetchOrCreateAddressFromBanTest(TestCase):
     """The missing addresses are fetched from the BAN API and created."""
 
     def setUp(self):
@@ -180,7 +178,7 @@ class AddAddressToDbIfNeededFromBanTest(TestCase):
             {f"{LOOKUP_URL}{key}": (200, lookup_data(key, BAN_ID))}
         )
 
-        result = Address.add_address_to_db_if_needed(key)
+        result = Address.fetch_or_create_from_cle_interop(key)
 
         get_mock.assert_called_once_with(f"{LOOKUP_URL}{key}", timeout=BAN_API_TIMEOUT)
         self.assertEqual(result.cle_interop, key)
@@ -202,7 +200,7 @@ class AddAddressToDbIfNeededFromBanTest(TestCase):
             {f"{LOOKUP_URL}{key}": (200, lookup_data(key, BAN_ID))}
         )
 
-        result = Address.add_address_to_db_if_needed(key)
+        result = Address.fetch_or_create_from_cle_interop(key)
 
         self.assertEqual(result.cle_interop, key)
         self.assertIsNone(result.ban_id)
@@ -218,7 +216,7 @@ class AddAddressToDbIfNeededFromBanTest(TestCase):
             {f"{LOOKUP_URL}{key}": (200, lookup_data(key, BAN_ID, "01001"))}
         )
 
-        result = Address.add_address_to_db_if_needed(key)
+        result = Address.fetch_or_create_from_cle_interop(key)
 
         self.assertIsNone(result.ban_id)
 
@@ -234,7 +232,7 @@ class AddAddressToDbIfNeededFromBanTest(TestCase):
             {f"{LOOKUP_URL}{key}": (200, lookup_data(key, BAN_ID))}
         )
 
-        result = Address.add_address_to_db_if_needed(key)
+        result = Address.fetch_or_create_from_cle_interop(key)
 
         self.assertEqual(result, address)
         self.assertEqual(Address.objects.count(), 1)
@@ -247,13 +245,13 @@ class AddAddressToDbIfNeededFromBanTest(TestCase):
         get_mock.side_effect = fake_ban({})
 
         with self.assertRaises(BANUnknownCleInterop):
-            Address.add_address_to_db_if_needed("75107_8909_00002_b")
+            Address.fetch_or_create_from_cle_interop("75107_8909_00002_b")
         self.assertEqual(Address.objects.count(), 0)
 
-    def test_ban_id_lookup_returns_key_in_another_case(self, get_mock):
+    def test_ban_id_unknown_locally(self, get_mock):
         """
-        Input: key "75107_8909_00002_B" and BAN_ID, both unknown locally; the
-        BAN gives BAN_ID the key "75107_8909_00002_b".
+        Input: BAN_ID unknown locally; the BAN gives it the key
+        "75107_8909_00002_b" (reliable city).
         Expected: the BAN ID is resolved by /api/address/, then its key looked
         up; the address is created with the BAN key and BAN_ID, and returned.
         """
@@ -265,9 +263,7 @@ class AddAddressToDbIfNeededFromBanTest(TestCase):
             }
         )
 
-        result = Address.add_address_to_db_if_needed(
-            "75107_8909_00002_B", ban_id=BAN_ID
-        )
+        result = Address.fetch_or_create_from_ban_id(BAN_ID)
 
         self.assertEqual(
             [c.args[0] for c in get_mock.call_args_list],
@@ -276,54 +272,52 @@ class AddAddressToDbIfNeededFromBanTest(TestCase):
         self.assertEqual(result.cle_interop, ban_key)
         self.assertEqual(result.ban_id, UUID(BAN_ID))
 
-    def test_ban_id_unknown_to_ban_falls_back_to_key(self, get_mock):
+    def test_ban_id_unknown_to_ban(self, get_mock):
         """
-        Input: key and BAN_ID unknown locally; the BAN does not know BAN_ID
-        (404) but knows the key, with OTHER_BAN_ID.
-        Expected: the address is fetched by key and created with OTHER_BAN_ID.
+        Input: BAN_ID unknown locally; the BAN does not know it (404).
+        Expected: BANUnknownBanId after a single /api/address/ query, nothing
+        is created.
         """
-        key = "75107_8909_00002_b"
-        get_mock.side_effect = fake_ban(
-            {f"{LOOKUP_URL}{key}": (200, lookup_data(key, OTHER_BAN_ID))}
-        )
+        get_mock.side_effect = fake_ban({})
 
-        result = Address.add_address_to_db_if_needed(key, ban_id=BAN_ID)
+        with self.assertRaises(BANUnknownBanId):
+            Address.fetch_or_create_from_ban_id(BAN_ID)
 
         self.assertEqual(
             [c.args[0] for c in get_mock.call_args_list],
-            [f"{ADDRESS_URL}{BAN_ID}", f"{LOOKUP_URL}{key}"],
+            [f"{ADDRESS_URL}{BAN_ID}"],
         )
-        self.assertEqual(result.ban_id, UUID(OTHER_BAN_ID))
+        self.assertEqual(Address.objects.count(), 0)
 
-    def test_inactive_ban_id_falls_back_to_key(self, get_mock):
+    def test_inactive_ban_id(self, get_mock):
         """
-        Input: key and BAN_ID unknown locally; the BAN gives BAN_ID as inactive.
-        Expected: the address is fetched by the given key, not by the key of
-        the inactive BAN ID.
+        Input: BAN_ID unknown locally; the BAN gives it as inactive.
+        Expected: BANUnknownBanId, the key of the inactive BAN ID is not looked
+        up, nothing is created.
         """
-        key = "75107_8909_00002_b"
         get_mock.side_effect = fake_ban(
             {
                 f"{ADDRESS_URL}{BAN_ID}": (
                     200,
                     address_data(BAN_ID, "75107_8909_00001", is_active=False),
                 ),
-                f"{LOOKUP_URL}{key}": (200, lookup_data(key, BAN_ID)),
             }
         )
 
-        result = Address.add_address_to_db_if_needed(key, ban_id=BAN_ID)
+        with self.assertRaises(BANUnknownBanId):
+            Address.fetch_or_create_from_ban_id(BAN_ID)
 
-        self.assertEqual(result.cle_interop, key)
         self.assertNotIn(
             f"{LOOKUP_URL}75107_8909_00001",
             [c.args[0] for c in get_mock.call_args_list],
         )
+        self.assertEqual(Address.objects.count(), 0)
 
     def test_key_held_with_another_ban_id(self, get_mock):
         """
-        Input: key "75107_8909_00002_b" and BAN_ID; a local address holds the
-        key with OTHER_BAN_ID; the BAN gives BAN_ID this key (reliable city).
+        Input: BAN_ID unknown locally; a local address holds the key
+        "75107_8909_00002_B" with OTHER_BAN_ID; the BAN gives BAN_ID the key
+        "75107_8909_00002_b" (reliable city).
         Expected: BANCleInteropConflict, nothing is created.
         """
         key = "75107_8909_00002_b"
@@ -336,7 +330,7 @@ class AddAddressToDbIfNeededFromBanTest(TestCase):
         )
 
         with self.assertRaises(BANCleInteropConflict):
-            Address.add_address_to_db_if_needed(key, ban_id=BAN_ID)
+            Address.fetch_or_create_from_ban_id(BAN_ID)
         self.assertEqual(Address.objects.count(), 1)
 
     def test_ban_api_timeout(self, get_mock):
@@ -347,7 +341,7 @@ class AddAddressToDbIfNeededFromBanTest(TestCase):
         get_mock.side_effect = requests.Timeout
 
         with self.assertRaises(BANAPIDown):
-            Address.add_address_to_db_if_needed("75107_8909_00002_b")
+            Address.fetch_or_create_from_cle_interop("75107_8909_00002_b")
         get_mock.assert_called_once_with(
             f"{LOOKUP_URL}75107_8909_00002_b", timeout=BAN_API_TIMEOUT
         )
@@ -362,7 +356,7 @@ class AddAddressToDbIfNeededFromBanTest(TestCase):
         )
 
         with self.assertRaises(BANAPIDown):
-            Address.add_address_to_db_if_needed("75107_8909_00002_b", ban_id=BAN_ID)
+            Address.fetch_or_create_from_ban_id(BAN_ID)
 
 
 @mock.patch("batid.models.others.requests.get")
