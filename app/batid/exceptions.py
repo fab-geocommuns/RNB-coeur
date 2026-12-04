@@ -5,6 +5,11 @@ class BANUnknownCleInterop(Exception):
     """this "clé d'interopérabilité" is not found in the BAN"""
 
 
+class BANUnknownBanId(Exception):
+    """this BAN ID is not found in the BAN, is inactive or has no "clé
+    d'interopérabilité" """
+
+
 class BANAPIDown(Exception):
     """looks like the BAN API is down"""
 
