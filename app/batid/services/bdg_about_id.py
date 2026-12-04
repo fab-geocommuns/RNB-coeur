@@ -15,8 +15,9 @@ LINEAGE_EVENT_TYPES = [
 
 def get_about_id(rnb_id: str) -> dict | None:
     """
-    Tell what became of a RNB ID: its current state, the last event it went through
-    and, if it is inactive, the active RNB IDs at the end of its lineage.
+    Tell what became of a RNB ID: its current state, the last event it went through,
+    the active RNB IDs at the end of its lineage if it is inactive, and the events of
+    its whole lineage.
     Returns None if the RNB ID is unknown.
     """
 
@@ -72,8 +73,118 @@ def get_about_id(rnb_id: str) -> dict | None:
     about["last_active_children"] = (
         [] if about["is_active"] else get_last_active_children(rnb_id)
     )
+    about["lineage_events"] = get_lineage_events(rnb_id)
 
     return about
+
+
+def get_lineage_events(rnb_id: str) -> list[dict]:
+    """
+    Describe the lineage of a RNB ID: the merge, split and revert events leading to it
+    (its ancestors) and from it (its descendants), intermediate inactive RNB IDs
+    included. Events of siblings or co-parents which are neither ancestors nor
+    descendants are left out.
+
+    Each event gives the RNB IDs it deactivated (`from`) and the RNB IDs it made
+    active (`to`): this holds for merges, splits and their reverts. Events are sorted
+    by date. Events made in the same transaction share the same date.
+    """
+
+    q = """
+    -- A version of a building is linked to the event (event_id) which wrote it:
+    -- - an active version: the building is in the "to" of the event, so the inactive
+    --   buildings of this event (its "from") are its parents
+    -- - an inactive version: the building is in the "from" of the event, so the active
+    --   buildings of this event (its "to") are its children
+    -- Going up follows the active versions only, going down the inactive ones only.
+    WITH RECURSIVE lineage(rnb_id, event_id, upward) AS (
+        SELECT %(rnb_id)s::varchar, NULL::uuid, direction.upward
+        FROM (VALUES (TRUE), (FALSE)) AS direction(upward)
+
+        -- UNION (and not UNION ALL) removes duplicated rows, which stops the recursion
+        -- on cycles (eg a reverted merge leads back to the merge parents)
+        UNION
+
+        SELECT linked.rnb_id, ev.event_id, l.upward
+        FROM lineage AS l
+        -- Query both tables instead of the batid_building_with_history view: Postgres
+        -- has no statistics on event_id through the UNION ALL view, so it estimates
+        -- millions of rows instead of a few, which triggers a costly JIT compilation.
+        CROSS JOIN LATERAL (
+            SELECT cur.event_id
+            FROM batid_building AS cur
+            WHERE cur.rnb_id = l.rnb_id
+            AND cur.event_type = ANY(%(event_types)s)
+            AND cur.is_active = l.upward
+
+            UNION
+
+            SELECT hist.event_id
+            FROM batid_building_history AS hist
+            WHERE hist.rnb_id = l.rnb_id
+            AND hist.event_type = ANY(%(event_types)s)
+            AND hist.is_active = l.upward
+        ) AS ev
+        -- LEFT JOIN keeps an event even when nothing is found on the other side, eg
+        -- a merge whose child was rewritten without history (some merges of
+        -- 2025-02-25): the event is listed with an empty "to"
+        LEFT JOIN LATERAL (
+            SELECT cur.rnb_id
+            FROM batid_building AS cur
+            WHERE cur.event_id = ev.event_id
+            AND cur.is_active <> l.upward
+
+            UNION ALL
+
+            SELECT hist.rnb_id
+            FROM batid_building_history AS hist
+            WHERE hist.event_id = ev.event_id
+            AND hist.is_active <> l.upward
+        ) AS linked ON TRUE
+    ),
+    event_rows AS (
+        SELECT e.event_id, r.rnb_id, r.is_active, r.event_type, r.updated_at
+        FROM (
+            SELECT DISTINCT event_id FROM lineage WHERE event_id IS NOT NULL
+        ) AS e
+        CROSS JOIN LATERAL (
+            SELECT cur.rnb_id, cur.is_active, cur.event_type,
+                lower(cur.sys_period) AS updated_at
+            FROM batid_building AS cur
+            WHERE cur.event_id = e.event_id
+
+            UNION ALL
+
+            SELECT hist.rnb_id, hist.is_active, hist.event_type,
+                lower(hist.sys_period) AS updated_at
+            FROM batid_building_history AS hist
+            WHERE hist.event_id = e.event_id
+        ) AS r
+    )
+    SELECT
+        event_id,
+        min(event_type) AS event_type,
+        min(updated_at) AS date,
+        coalesce(
+            array_agg(DISTINCT rnb_id ORDER BY rnb_id) FILTER (WHERE NOT is_active),
+            '{}'
+        ) AS "from",
+        coalesce(
+            array_agg(DISTINCT rnb_id ORDER BY rnb_id) FILTER (WHERE is_active),
+            '{}'
+        ) AS "to"
+    FROM event_rows
+    GROUP BY event_id
+    ORDER BY date, event_id
+    """
+
+    params: dict[str, str | list[str]] = {
+        "rnb_id": rnb_id,
+        "event_types": LINEAGE_EVENT_TYPES,
+    }
+
+    with connection.cursor() as cursor:
+        return dictfetchall(cursor, q, params)
 
 
 def get_last_active_children(rnb_id: str) -> list[str]:
