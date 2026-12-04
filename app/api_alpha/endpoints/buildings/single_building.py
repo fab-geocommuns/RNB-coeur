@@ -91,7 +91,7 @@ Cet endpoint permet de savoir ce qu'est devenu un identifiant RNB que vous conna
 
 `event_type`, `updated_at`, `event_origin` et `author` décrivent le dernier événement subi par l'identifiant interrogé.
 
-`lineage_events` décrit la filiation de l'identifiant : la liste des fusions, scissions et annulations dont sont issus ses ancêtres et ses descendants, bâtiments inactifs intermédiaires inclus, triée par date. Chaque événement indique les identifiants qu'il a désactivés (`from`) et ceux qu'il a rendus actifs (`to`). Une annulation inverse l'événement annulé : ses `from` et `to` sont ceux de cet événement, échangés. La liste est vide si l'identifiant n'a jamais pris part à une fusion ou une scission.
+`lineage_events` décrit la filiation de l'identifiant : la liste des fusions, scissions et annulations dont sont issus ses ancêtres et ses descendants, bâtiments inactifs intermédiaires inclus, triée par date. Chaque événement indique les identifiants qu'il a désactivés (`from`) et ceux qu'il a rendus actifs (`to`), son origine (`event_origin`) et son auteur (`author`). Une annulation inverse l'événement annulé : ses `from` et `to` sont ceux de cet événement, échangés. La liste est vide si l'identifiant n'a jamais pris part à une fusion ou une scission.
 
 Pour quelques fusions anciennes dont l'historique est incomplet, `to` est vide et la filiation s'arrête à cet événement.
 
@@ -207,6 +207,35 @@ NB : l'URL se termine nécessairement par un slash (/).
                                                         "items": {
                                                             "$ref": "#/components/schemas/RNBID"
                                                         },
+                                                    },
+                                                    "event_origin": {
+                                                        "type": "object",
+                                                        "description": "Origine de l'événement, au même format que `event_origin` ci-dessus.",
+                                                        "properties": {
+                                                            "type": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null",
+                                                                ],
+                                                                "example": "contribution",
+                                                            },
+                                                            "id": {
+                                                                "type": [
+                                                                    "integer",
+                                                                    "null",
+                                                                ],
+                                                                "example": 1234,
+                                                            },
+                                                        },
+                                                    },
+                                                    "author": {
+                                                        "anyOf": [
+                                                            {
+                                                                "$ref": "#/components/schemas/PublicUser"
+                                                            },
+                                                            {"type": "null"},
+                                                        ],
+                                                        "description": "Auteur de l'événement, s'il est connu.",
                                                     },
                                                 },
                                             },

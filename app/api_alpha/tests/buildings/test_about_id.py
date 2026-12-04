@@ -373,7 +373,8 @@ class BuildingAboutIdLineageEventsTest(AboutIdTestMixin, APITransactionTestCase)
     def test_merge(self):
         """
         Input: A and B merged into C, A is queried.
-        Expected: one merge event, from A and B to C, with the merge event id and date.
+        Expected: one merge event, from A and B to C, with the merge event id, date,
+        origin and author.
         """
         a = self._create(square(0))
         b = self._create(square(1))
@@ -390,6 +391,13 @@ class BuildingAboutIdLineageEventsTest(AboutIdTestMixin, APITransactionTestCase)
                 "date": event["date"],
                 "from": sorted([a.rnb_id, b.rnb_id]),
                 "to": [c.rnb_id],
+                "event_origin": {"type": "contribution", "id": 1},
+                "author": {
+                    "id": self.user.id,
+                    "username": "ju_sig",
+                    "organization_name": "Mairie de Dreux",
+                    "organization_short_name": "Dreux",
+                },
             },
         )
         self.assertEqual(datetime.fromisoformat(event["date"]), c.sys_period.lower)
@@ -581,4 +589,43 @@ class BuildingAboutIdLineageEventsTest(AboutIdTestMixin, APITransactionTestCase)
 
         self.assertEqual(
             self._events(a.rnb_id), [("merge", sorted([a.rnb_id, b.rnb_id]), [])]
+        )
+
+    def test_event_author_and_origin(self):
+        """
+        Input: A and B merged into C by a contributor, then the merge is reverted by
+        the RNB team, without organization. C is queried.
+        Expected: each event gives its own origin and author.
+        """
+        a = self._create(square(0))
+        b = self._create(square(1))
+        c = self._merge([a, b])
+        self._revert(c)
+
+        events = self._get(c.rnb_id)["lineage_events"]
+
+        self.assertEqual(
+            [(e["event_type"], e["event_origin"], e["author"]) for e in events],
+            [
+                (
+                    "merge",
+                    {"type": "contribution", "id": 1},
+                    {
+                        "id": self.user.id,
+                        "username": "ju_sig",
+                        "organization_name": "Mairie de Dreux",
+                        "organization_short_name": "Dreux",
+                    },
+                ),
+                (
+                    "revert_merge",
+                    {"type": "rollback", "id": None},
+                    {
+                        "id": self.team_rnb.id,
+                        "username": "RNB",
+                        "organization_name": None,
+                        "organization_short_name": None,
+                    },
+                ),
+            ],
         )
