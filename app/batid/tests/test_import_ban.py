@@ -23,6 +23,12 @@ from django.test import TestCase
 class BANImportDB(TestCase):
     @patch("batid.services.imports.import_ban.Source.find")
     def test_import_on_empty_db_one_batch(self, sourceMock):
+        """
+        Input: the 4 rows of ban_with_ids_test_data.csv (city 04001, absent from
+        City), imported in one batch on an empty db.
+        Expected: 4 addresses created with the fields of the file, source
+        "Import BAN" and no BAN ID (the BAN IDs of 04001 are not reliable).
+        """
         sourceMock.return_value = helpers.fixture_path("ban_with_ids_test_data.csv")
 
         self.assertEqual(Address.objects.count(), 0)
@@ -46,8 +52,7 @@ class BANImportDB(TestCase):
         self.assertEqual(address.city_zipcode, "04510")
         self.assertEqual(address.city_insee_code, "04001")
 
-        # We disabled id_ban import for now, so we expect ban_id to be None for all addresses
-        # self.assertEqual(address.ban_id, UUID("a1b2c3d4-e5f6-7890-abcd-ef1234567890"))
+        # 04001 is not in the City table: its BAN IDs are not reliable, they are ignored
         self.assertEqual(address.ban_id, None)
 
         self.assertGreater(address.created_at, before_import)
