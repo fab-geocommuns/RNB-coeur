@@ -153,7 +153,7 @@ def queue_full_bdtopo_import(
 ):
 
     # Get list of dpts
-    dpts = bdtopo_dpts_list(dpt_start, dpt_end)  # type: ignore[arg-type] # type: ignore[arg-type]
+    dpts = bdtopo_dpts_list(dpt_start, dpt_end)  # type: ignore[arg-type]
 
     # Default release date to most recent one
     if released_before:
