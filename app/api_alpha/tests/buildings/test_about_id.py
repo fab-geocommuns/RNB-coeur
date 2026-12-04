@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 
 from batid.models import (
@@ -11,7 +12,7 @@ from batid.models.building import Event
 from batid.tests.factories.users import ContributorUserFactory
 from django.contrib.gis.geos import GEOSGeometry
 from django.test import override_settings
-from rest_framework.test import APITestCase
+from rest_framework.test import APITestCase, APITransactionTestCase
 
 SQUARE_SIZE = 0.0001
 ORIGIN = {"source": "contribution", "contribution_id": 1}
@@ -29,8 +30,7 @@ def square(x: int, y: int = 0, width: int = 1) -> GEOSGeometry:
     )
 
 
-@override_settings(MAX_BUILDING_AREA=float("inf"))
-class BuildingAboutIdTest(APITestCase):
+class AboutIdTestMixin:
     def setUp(self):
         self.user = ContributorUserFactory(username="ju_sig")
         org = Organization.objects.create(name="Mairie de Dreux", short_name="Dreux")
@@ -84,11 +84,14 @@ class BuildingAboutIdTest(APITestCase):
         self.assertEqual(r.status_code, 200)
         return r.json()
 
+
+@override_settings(MAX_BUILDING_AREA=float("inf"))
+class BuildingAboutIdTest(AboutIdTestMixin, APITestCase):
     def test_active(self):
         """
         Input: a freshly created building, queried with its dashed RNB ID.
-        Expected: the ID is active, has no active children and the response describes
-        its creation (status, event type, ISO date with timezone matching the creation
+        Expected: the ID is active, has no active children nor lineage events, and the
+        response describes its creation (status, event type, ISO date with timezone matching the creation
         date, origin, author).
         """
         bdg = self._create(square(0))
@@ -116,6 +119,7 @@ class BuildingAboutIdTest(APITestCase):
             },
         )
         self.assertEqual(data["last_active_children"], [])
+        self.assertEqual(data["lineage_events"], [])
 
     def test_merge(self):
         """
@@ -352,3 +356,276 @@ class BuildingAboutIdTest(APITestCase):
             with self.subTest(rnb_id=rnb_id):
                 r = self.client.get(f"/api/alpha/buildings/{rnb_id}/about_id/")
                 self.assertEqual(r.status_code, 404)
+
+
+@override_settings(MAX_BUILDING_AREA=float("inf"))
+class BuildingAboutIdLineageEventsTest(AboutIdTestMixin, APITransactionTestCase):
+    """
+    Each building operation runs in its own transaction here: the versions written by
+    successive events get distinct dates, so the order of the events can be checked.
+    """
+
+    def _events(self, rnb_id: str) -> list[tuple[str, list[str], list[str]]]:
+        """The lineage events of rnb_id, as (event_type, from, to) tuples"""
+        events = self._get(rnb_id)["lineage_events"]
+        return [(e["event_type"], e["from"], e["to"]) for e in events]
+
+    def test_merge(self):
+        """
+        Input: A and B merged into C, A is queried.
+        Expected: one merge event, from A and B to C, with the merge event id, date,
+        origin and author.
+        """
+        a = self._create(square(0))
+        b = self._create(square(1))
+        c = self._merge([a, b])
+        c.refresh_from_db()
+
+        [event] = self._get(a.rnb_id)["lineage_events"]
+
+        self.assertEqual(
+            event,
+            {
+                "event_id": str(c.event_id),
+                "event_type": "merge",
+                "date": event["date"],
+                "from": sorted([a.rnb_id, b.rnb_id]),
+                "to": [c.rnb_id],
+                "event_origin": {"type": "contribution", "id": 1},
+                "author": {
+                    "id": self.user.id,
+                    "username": "ju_sig",
+                    "organization_name": "Mairie de Dreux",
+                    "organization_short_name": "Dreux",
+                },
+            },
+        )
+        self.assertEqual(datetime.fromisoformat(event["date"]), c.sys_period.lower)
+
+    def test_split(self):
+        """
+        Input: A split into C and D, A is queried.
+        Expected: one split event, from A to C and D.
+        """
+        a = self._create(square(0, width=2))
+        c, d = self._split(a, [square(0), square(1)])
+
+        self.assertEqual(
+            self._events(a.rnb_id),
+            [("split", [a.rnb_id], sorted([c.rnb_id, d.rnb_id]))],
+        )
+
+    def test_merge_then_split(self):
+        """
+        Input: A and B merged into C, then C split into D and E. A, C and D are queried.
+        Expected: the merge then the split, the same from any of the three IDs: the
+        intermediate C is described, and D gets its ancestors.
+        """
+        a = self._create(square(0))
+        b = self._create(square(1))
+        c = self._merge([a, b])
+        d, e = self._split(c, [square(0), square(1)])
+
+        expected = [
+            ("merge", sorted([a.rnb_id, b.rnb_id]), [c.rnb_id]),
+            ("split", [c.rnb_id], sorted([d.rnb_id, e.rnb_id])),
+        ]
+        for rnb_id in [a.rnb_id, c.rnb_id, d.rnb_id]:
+            with self.subTest(rnb_id=rnb_id):
+                self.assertEqual(self._events(rnb_id), expected)
+
+    def test_co_parent_lineage(self):
+        """
+        Input: A and B merged into C, and an unrelated building F. B is queried.
+        Expected: the merge B took part in, and nothing about F.
+        """
+        a = self._create(square(0))
+        b = self._create(square(1))
+        c = self._merge([a, b])
+        f = self._create(square(3))
+
+        events = self._get(b.rnb_id)["lineage_events"]
+
+        self.assertEqual(
+            [(e["event_type"], e["from"], e["to"]) for e in events],
+            [("merge", sorted([a.rnb_id, b.rnb_id]), [c.rnb_id])],
+        )
+        self.assertNotIn(f.rnb_id, str(events))
+
+    def test_reverted_merge(self):
+        """
+        Input: A and B merged into C, then the merge is reverted. A and C are queried.
+        Expected: the lineage loops back to A and B (a cycle) and the response is
+        finite: the merge, then its revert from C back to A and B.
+        """
+        a = self._create(square(0))
+        b = self._create(square(1))
+        c = self._merge([a, b])
+        self._revert(c)
+
+        expected = [
+            ("merge", sorted([a.rnb_id, b.rnb_id]), [c.rnb_id]),
+            ("revert_merge", [c.rnb_id], sorted([a.rnb_id, b.rnb_id])),
+        ]
+        for rnb_id in [a.rnb_id, c.rnb_id]:
+            with self.subTest(rnb_id=rnb_id):
+                self.assertEqual(self._events(rnb_id), expected)
+
+    def test_reverted_merge_then_merge(self):
+        """
+        Input: A and B merged into C, the merge is reverted, then A and B are merged
+        again into D. D is queried.
+        Expected: the three events in order, each listed once.
+        """
+        a = self._create(square(0))
+        b = self._create(square(1))
+        c = self._merge([a, b])
+        self._revert(c)
+        d = self._merge([a, b])
+
+        parents = sorted([a.rnb_id, b.rnb_id])
+        self.assertEqual(
+            self._events(d.rnb_id),
+            [
+                ("merge", parents, [c.rnb_id]),
+                ("revert_merge", [c.rnb_id], parents),
+                ("merge", parents, [d.rnb_id]),
+            ],
+        )
+
+    def test_reverted_split(self):
+        """
+        Input: A split into C and D, then the split is reverted. C is queried.
+        Expected: the split, then its revert from C and D back to A.
+        """
+        a = self._create(square(0, width=2))
+        c, d = self._split(a, [square(0), square(1)])
+        a.refresh_from_db()
+        self._revert(a)
+
+        children = sorted([c.rnb_id, d.rnb_id])
+        self.assertEqual(
+            self._events(c.rnb_id),
+            [("split", [a.rnb_id], children), ("revert_split", children, [a.rnb_id])],
+        )
+
+    def test_sibling_lineage_excluded(self):
+        """
+        Input: A split into C and D, then D and F merged into G. C is queried.
+        Expected: only the split, from its parent A: the merge of its sibling D is
+        neither an ancestor nor a descendant event of C.
+        """
+        a = self._create(square(0, width=2))
+        f = self._create(square(2))
+        c, d = self._split(a, [square(0), square(1)])
+        g = self._merge([d, f])
+
+        self.assertEqual(
+            self._events(c.rnb_id),
+            [("split", [a.rnb_id], sorted([c.rnb_id, d.rnb_id]))],
+        )
+        self.assertEqual(
+            self._events(g.rnb_id),
+            [
+                ("split", [a.rnb_id], sorted([c.rnb_id, d.rnb_id])),
+                ("merge", sorted([d.rnb_id, f.rnb_id]), [g.rnb_id]),
+            ],
+        )
+
+    def test_co_parent_ancestors(self):
+        """
+        Input: A and B merged into C, then C and D merged into E. D is queried.
+        Expected: only the merge into E: D is a co-parent of C, so the merge which
+        created C is not part of D's lineage. E gets both merges.
+        """
+        a = self._create(square(0))
+        b = self._create(square(1))
+        d = self._create(square(2))
+        c = self._merge([a, b])
+        e = self._merge([c, d])
+
+        merge_into_e = ("merge", sorted([c.rnb_id, d.rnb_id]), [e.rnb_id])
+        self.assertEqual(self._events(d.rnb_id), [merge_into_e])
+        self.assertEqual(
+            self._events(e.rnb_id),
+            [("merge", sorted([a.rnb_id, b.rnb_id]), [c.rnb_id]), merge_into_e],
+        )
+
+    def test_reverted_merge_co_parent(self):
+        """
+        Input: A and B merged into C, the merge is reverted, then A and Z merged into W.
+        Z is queried.
+        Expected: only the merge into W: the reverted merge of A and B is not part of
+        Z's lineage.
+        """
+        a = self._create(square(0))
+        b = self._create(square(1))
+        z = self._create(square(-1))
+        c = self._merge([a, b])
+        self._revert(c)
+        w = self._merge([a, z])
+
+        self.assertEqual(
+            self._events(z.rnb_id),
+            [("merge", sorted([a.rnb_id, z.rnb_id]), [w.rnb_id])],
+        )
+
+    def test_merge_without_child(self):
+        """
+        Input: A and B deactivated by a merge event whose child was lost (state of some
+        merges made in prod on 2025-02-25, where the child was rewritten without
+        history). A is queried.
+        Expected: the merge is listed, from A and B, with an empty "to".
+        """
+        a = self._create(square(0))
+        b = self._create(square(1))
+        event_id = uuid.uuid4()
+        for bdg in [a, b]:
+            bdg.refresh_from_db()
+            bdg.is_active = False
+            bdg.event_type = "merge"
+            bdg.event_id = event_id
+            bdg._dangerously_save_forever()
+
+        self.assertEqual(
+            self._events(a.rnb_id), [("merge", sorted([a.rnb_id, b.rnb_id]), [])]
+        )
+
+    def test_event_author_and_origin(self):
+        """
+        Input: A and B merged into C by a contributor, then the merge is reverted by
+        the RNB team, without organization. C is queried.
+        Expected: each event gives its own origin and author.
+        """
+        a = self._create(square(0))
+        b = self._create(square(1))
+        c = self._merge([a, b])
+        self._revert(c)
+
+        events = self._get(c.rnb_id)["lineage_events"]
+
+        self.assertEqual(
+            [(e["event_type"], e["event_origin"], e["author"]) for e in events],
+            [
+                (
+                    "merge",
+                    {"type": "contribution", "id": 1},
+                    {
+                        "id": self.user.id,
+                        "username": "ju_sig",
+                        "organization_name": "Mairie de Dreux",
+                        "organization_short_name": "Dreux",
+                    },
+                ),
+                (
+                    "revert_merge",
+                    {"type": "rollback", "id": None},
+                    {
+                        "id": self.team_rnb.id,
+                        "username": "RNB",
+                        "organization_name": None,
+                        "organization_short_name": None,
+                    },
+                ),
+            ],
+        )
