@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from batid.services.leaderboard import LeaderboardSendReport
 from batid.services.tchap import (
     Code,
     TchapLevel,
@@ -219,7 +220,9 @@ class NotifyTaskFailure(TestCase):
     @patch("batid.tasks.notify_tech", side_effect=Exception("tchap down"))
     @patch(
         "batid.services.leaderboard.send_monthly_leaderboard_emails",
-        return_value="3 envois pour octobre 2026",
+        return_value=LeaderboardSendReport(
+            summary="3 envoyés, 0 en échec pour octobre 2026"
+        ),
     )
     def test_tchap_down_does_not_resend_leaderboard_emails(
         self, send, notify, receiver_notify
@@ -234,12 +237,12 @@ class NotifyTaskFailure(TestCase):
             result = send_monthly_leaderboard_emails.apply()
 
         self.assertEqual(result.state, "SUCCESS")
-        self.assertEqual(result.result, "3 envois pour octobre 2026")
+        self.assertEqual(result.result, "3 envoyés, 0 en échec pour octobre 2026")
         send.assert_called_once()
         notify.assert_called_once_with(
             level=TchapLevel.SUCCESS,
             title="Mail mensuel du classement",
-            details=[("Bilan", "3 envois pour octobre 2026")],
+            details=[("Bilan", "3 envoyés, 0 en échec pour octobre 2026")],
         )
         receiver_notify.assert_not_called()
 
