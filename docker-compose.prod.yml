@@ -24,7 +24,8 @@ services:
       - ./.env.rnb.prod
       - ./.env.metabase.prod
       - ./.env.sentry.prod
-    command: gunicorn app.wsgi:application --preload --bind 0.0.0.0:8000 --threads 6 --workers 6
+    # The app user has no home directory: gunicorn would fail to create its control socket there on every start
+    command: gunicorn app.wsgi:application --preload --bind 0.0.0.0:8000 --threads 6 --workers 6 --no-control-socket
     environment:
       - VIRTUAL_HOST=rnb-api.beta.gouv.fr
       - VIRTUAL_PORT=8000

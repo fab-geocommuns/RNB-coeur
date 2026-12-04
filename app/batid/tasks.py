@@ -24,6 +24,7 @@ from batid.services.data_gouv_publication import (
     datagouv_publication_enabled,
     get_area_publish_task,
     publish,
+    remove_previous_run_directories,
 )
 from batid.services.imports.import_bal import (
     create_all_bal_links_tasks,
@@ -152,7 +153,7 @@ def queue_full_bdtopo_import(
 ):
 
     # Get list of dpts
-    dpts = bdtopo_dpts_list(dpt_start, dpt_end)  # type: ignore[arg-type] # type: ignore[arg-type]
+    dpts = bdtopo_dpts_list(dpt_start, dpt_end)  # type: ignore[arg-type]
 
     # Default release date to most recent one
     if released_before:
@@ -356,7 +357,7 @@ def publish_area_or_report(*, area: str, run_id: str | None = None) -> str:
     Tchap room.
     """
     try:
-        published = publish(area)
+        published = publish(area=area, run_id=run_id)
     except DataGouvAccessDenied:
         raise
     except Exception as e:
@@ -418,6 +419,8 @@ def publish_datagouv_all():
             ],
         )
         return "Publication disabled"
+
+    remove_previous_run_directories()
 
     notify_tech(
         level=TchapLevel.LAUNCH,
@@ -608,23 +611,41 @@ def create_arcep_reports() -> uuid.UUID:
     return dl_and_create_arcep_reports()
 
 
-@shared_task(autoretry_for=(Exception,), retry_kwargs={"max_retries": 3})
+# No retry: a retry would send the email again to the recipients already served.
+# Failed recipients are listed in the Tchap report instead.
+@shared_task
 def send_monthly_leaderboard_emails():
     from batid.services.leaderboard import (
         send_monthly_leaderboard_emails as send_emails,
     )
 
-    result = send_emails()
+    report = send_emails()
+    details = [("Bilan", report.summary)]
+    if report.failed_user_ids:
+        details.append(
+            (
+                "Utilisateurs en échec (id)",
+                ", ".join(str(user_id) for user_id in report.failed_user_ids),
+            )
+        )
+    if report.skipped_user_ids:
+        details.append(
+            (
+                "Utilisateurs à l'adresse invalide (id)",
+                ", ".join(str(user_id) for user_id in report.skipped_user_ids),
+            )
+        )
+    has_problem = report.failed_count or report.skipped_count
     try:
         notify_tech(
-            level=TchapLevel.SUCCESS,
+            level=TchapLevel.ALERT if has_problem else TchapLevel.SUCCESS,
             title="Mail mensuel du classement",
-            details=[("Bilan", result)],
+            details=details,
         )
     except Exception:
-        # A retry would send all the emails again
+        # The emails are sent: a Tchap outage must not fail the task
         logger.exception("Tchap report of the leaderboard emails failed")
-    return result
+    return report.summary
 
 
 @shared_task

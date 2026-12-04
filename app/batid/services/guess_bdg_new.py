@@ -776,7 +776,7 @@ class PartialRoofHandler(AbstractHandler):
                 guess["match_reason"] = "isolated_bdg_intersects_roof"
                 return guess
 
-            bdgs_covered_enough = self._many_bdgs_covered_enough(roof_poly, closest_bdgs)  # type: ignore[arg-type] # type: ignore[arg-type]
+            bdgs_covered_enough = self._many_bdgs_covered_enough(roof_poly, closest_bdgs)  # type: ignore[arg-type]
             if bdgs_covered_enough:
                 guess["matches"] = bdgs_covered_enough
                 guess["match_reason"] = "many_bdgs_covered_enough_by_roof"
