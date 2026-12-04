@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
-from django.db.models import BooleanField
-from django.db.models.expressions import RawSQL
+from batid.models.building import PGPoint
+from django.db.models import BooleanField, F, Field, FloatField, Func, Value
 from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import BasePagination, CursorPagination
 from rest_framework.response import Response
@@ -173,7 +173,7 @@ class BuildingListingCursorPagination(CursorPagination):
         current_id = int(current_position) if current_position else 0
 
         queryset = queryset.order_by(
-            RawSQL('point("batid_building"."id", 0.) <-> point(%s, 0.)', [current_id])
+            self._compare_id_point("<->", current_id, FloatField())
         )
 
         if current_position is not None:
@@ -185,19 +185,11 @@ class BuildingListingCursorPagination(CursorPagination):
             # >> means right of, so "point(id, 0) >> point(XXX, 0.) means id > XXX
             if self.cursor.reverse != is_reversed:
                 queryset = queryset.filter(
-                    RawSQL(
-                        "point(id, 0) << point(%s, 0.)",
-                        (current_position,),
-                        output_field=BooleanField(),
-                    )
+                    self._compare_id_point("<<", current_id, BooleanField())
                 )
             else:
                 queryset = queryset.filter(
-                    RawSQL(
-                        "point(id, 0) >> point(%s, 0.)",
-                        (current_position,),
-                        output_field=BooleanField(),
-                    )
+                    self._compare_id_point(">>", current_id, BooleanField())
                 )
 
         # If we have an offset cursor then offset the entire page by that amount.
@@ -243,6 +235,23 @@ class BuildingListingCursorPagination(CursorPagination):
             self.display_page_controls = True
 
         return self.page
+
+    @staticmethod
+    def _compare_id_point(operator: str, current_id: int, output_field: Field) -> Func:
+        """Build `point(id, 0) <operator> point(current_id, 0)`.
+
+        F("id") lets Django qualify the column with its table: a filter may join
+        another table which also has an "id" column (e.g. the building <> address
+        link table), which makes a bare "id" ambiguous.
+        PGPoint(F("id"), 0) is the expression indexed by bdg_point_id_gist_idx.
+        """
+        return Func(
+            PGPoint(F("id"), 0),
+            PGPoint(Value(current_id), 0),
+            template="(%(expressions)s)",
+            arg_joiner=f" {operator} ",
+            output_field=output_field,
+        )
 
 
 class OGCApiPagination(BuildingListingCursorPagination):
