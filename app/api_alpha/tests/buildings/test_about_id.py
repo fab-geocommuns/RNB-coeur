@@ -11,7 +11,9 @@ from batid.models import (
 from batid.models.building import Event
 from batid.tests.factories.users import ContributorUserFactory
 from django.contrib.gis.geos import GEOSGeometry
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APITestCase, APITransactionTestCase
 
 SQUARE_SIZE = 0.0001
@@ -629,3 +631,27 @@ class BuildingAboutIdLineageEventsTest(AboutIdTestMixin, APITransactionTestCase)
                 ),
             ],
         )
+
+    def test_snapshot_is_repeatable_read(self):
+        """
+        Input: A and B merged into C, A is queried while capturing queries.
+        Expected: the transaction is set to REPEATABLE READ right after BEGIN (Postgres
+        accepts it only before any other query of the transaction), and the three
+        queries of about_id run after it, before COMMIT: they read one snapshot.
+        """
+        a = self._create(square(0))
+        b = self._create(square(1))
+        self._merge([a, b])
+
+        with CaptureQueriesContext(connection) as queries:
+            self._get(a.rnb_id)
+
+        sqls = [query["sql"] for query in queries.captured_queries]
+        start = sqls.index("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        end = sqls.index("COMMIT", start)
+        self.assertEqual(sqls[start - 1], "BEGIN")
+        snapshot_sqls = sqls[start + 1 : end]
+        self.assertEqual(len(snapshot_sqls), 3)
+        self.assertIn("FROM batid_building AS bdg", snapshot_sqls[0])
+        self.assertIn("next_bdg", snapshot_sqls[1])
+        self.assertIn("upward", snapshot_sqls[2])

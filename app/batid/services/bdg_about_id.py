@@ -1,6 +1,6 @@
 from batid.models.building import EventType
 from batid.utils.db import dictfetchall
-from django.db import connection
+from django.db import connection, transaction
 
 # Event types linking a deactivated RNB ID to the RNB IDs which replaced it.
 # - merge / split: the building(s) created by the event
@@ -72,23 +72,27 @@ def get_about_id(rnb_id: str) -> dict | None:
     WHERE bdg.rnb_id = %(rnb_id)s
     """  # nosec B608: only constant SQL fragments are interpolated, user values are query parameters
 
-    with connection.cursor() as cursor:
-        rows = dictfetchall(cursor, q, {"rnb_id": rnb_id})
+    # The three queries read one snapshot of the database, so the response stays
+    # coherent (eg is_active and lineage_events) if the building is merged or split
+    # while they run. Postgres only accepts the isolation level before the first query
+    # of a transaction: it is left as is when the caller already opened one.
+    opens_transaction = not connection.in_atomic_block
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            if opens_transaction:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            rows = dictfetchall(cursor, q, {"rnb_id": rnb_id})
 
-    if not rows:
-        return None
+        if not rows:
+            return None
 
-    about = rows[0]
-    # An active RNB ID has not been replaced: it has no active children by definition.
-    # Skipping the query also keeps last_active_children coherent with is_active if the
-    # building is merged or split between the queries.
-    about["last_active_children"] = (
-        [] if about["is_active"] else get_last_active_children(rnb_id)
-    )
-    # The queries do not share a snapshot: if the building is merged or split while
-    # they run, lineage_events may already list that event while is_active is still
-    # true. The window is short and the next call is coherent.
-    about["lineage_events"] = get_lineage_events(rnb_id)
+        about = rows[0]
+        # An active RNB ID has not been replaced: it has no active children by
+        # definition.
+        about["last_active_children"] = (
+            [] if about["is_active"] else get_last_active_children(rnb_id)
+        )
+        about["lineage_events"] = get_lineage_events(rnb_id)
 
     return about
 
