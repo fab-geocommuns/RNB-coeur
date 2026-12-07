@@ -775,7 +775,6 @@ class UserSerializer(serializers.ModelSerializer):
     )
     first_name = serializers.CharField(required=True)
     last_name = serializers.CharField(required=True)
-    # EmailField rejects malformed addresses, which Django cannot send mail to.
     email = serializers.EmailField(required=True)
 
     class Meta:
