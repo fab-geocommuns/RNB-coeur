@@ -70,7 +70,7 @@ def get_about_id(rnb_id: str) -> dict | None:
     LEFT JOIN auth_user AS u ON bdg.event_user_id = u.id
     {AUTHOR_ORG_JOIN}
     WHERE bdg.rnb_id = %(rnb_id)s
-    """
+    """  # nosec B608: only constant SQL fragments are interpolated, user values are query parameters
 
     with connection.cursor() as cursor:
         rows = dictfetchall(cursor, q, {"rnb_id": rnb_id})
@@ -206,7 +206,7 @@ def get_lineage_events(rnb_id: str) -> list[dict]:
     LEFT JOIN auth_user AS u ON ev.event_user_id = u.id
     {AUTHOR_ORG_JOIN}
     ORDER BY ev.date, ev.event_id
-    """
+    """  # nosec B608: only constant SQL fragments are interpolated, user values are query parameters
 
     params: dict[str, str | list[str]] = {
         "rnb_id": rnb_id,
