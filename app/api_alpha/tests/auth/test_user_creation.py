@@ -2,10 +2,11 @@ import re
 from unittest import mock
 from urllib.parse import urlparse
 
+import requests
+from api_alpha.endpoints.auth.create_user import GeoCaptchaUnavailable
 from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.core import mail
-from private_captcha.models import VerifyOutput
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
@@ -196,27 +197,137 @@ class UserCreation(APITestCase):
         julie.refresh_from_db()
         self.assertFalse(julie.is_active)
 
-    @mock.patch("batid.tasks.create_sandbox_user.delay")
-    @mock.patch(
-        "private_captcha.Client.verify",
-        return_value=VerifyOutput.from_dict({"success": False}),
-    )
-    def test_when_captcha_is_invalid(self, mock_verify, _):
+    def _post_with_captcha(self, captcha_solution):
         with self.settings(
             ENABLE_CAPTCHA=True,
-            PRIVATE_CAPTCHA_API_KEY="test",
-            PRIVATE_CAPTCHA_SITEKEY="test",
+            GEOCAPTCHA_APP_ID="test-app",
+            GEOCAPTCHA_API_KEY="test-key",
         ):
-            response = self.client.post("/api/alpha/auth/users/", self.julie_data)
-            self.assertEqual(response.status_code, 400)
-            self.assertIn("Captcha verification failed", response.json()["detail"])
-            self.assertFalse(User.objects.filter(first_name="Julie").exists())
+            return self.client.post(
+                "/api/alpha/auth/users/",
+                {**self.julie_data, "captcha_solution": captcha_solution},
+                content_type="application/json",
+            )
+
+    def _assert_captcha_refused(self, response):
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Captcha verification failed", response.json()["detail"])
+        self.assertFalse(User.objects.filter(first_name="Julie").exists())
+
+    @mock.patch("batid.tasks.create_sandbox_user.delay")
+    @mock.patch("api_alpha.endpoints.auth.create_user.requests.get")
+    def test_when_captcha_is_valid(self, mock_get, _):
+        """
+        Input: a well-formed token that Géocaptcha validates (200, result true).
+        Expected: 201 and the user is created; the validation call carries the token in the
+        URL, both credential headers, a timeout and no redirect following.
+        """
+        mock_get.return_value = mock.Mock(
+            status_code=200, json=mock.Mock(return_value={"result": True})
+        )
+
+        response = self._post_with_captcha("aBc-1_2.dEf")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(User.objects.filter(first_name="Julie").exists())
+        mock_get.assert_called_once_with(
+            "https://geocaptcha.ign.fr/api/v1/challenge/aBc-1_2.dEf/validation",
+            headers={"x-app-id": "test-app", "x-api-key": "test-key"},
+            timeout=10,
+            allow_redirects=False,
+        )
+
+    @mock.patch("api_alpha.endpoints.auth.create_user.requests.get")
+    def test_when_captcha_is_not_solved(self, mock_get):
+        """
+        Input: a token that Géocaptcha does not validate (200, result false).
+        Expected: 400 "Captcha verification failed", no user created.
+        """
+        mock_get.return_value = mock.Mock(
+            status_code=200, json=mock.Mock(return_value={"result": False})
+        )
+
+        self._assert_captcha_refused(self._post_with_captcha("abc"))
+
+    @mock.patch("api_alpha.endpoints.auth.create_user.requests.get")
+    def test_when_captcha_token_is_rejected(self, mock_get):
+        """
+        Input: a token Géocaptcha cannot read, does not know or considers expired (HTTP 400).
+        Expected: 400 "Captcha verification failed", no user created.
+        """
+        mock_get.return_value = mock.Mock(status_code=400)
+
+        self._assert_captcha_refused(self._post_with_captcha("abc"))
+
+    @mock.patch("api_alpha.endpoints.auth.create_user.requests.get")
+    def test_when_geocaptcha_refuses_credentials_raises(self, mock_get):
+        """
+        Input: Géocaptcha answers 403 (wrong application id or key).
+        Expected: GeoCaptchaUnavailable is raised without the token in its message, no user
+        created.
+        """
+        mock_get.return_value = mock.Mock(status_code=403)
+
+        with self.assertRaises(GeoCaptchaUnavailable) as raised:
+            self._post_with_captcha("secret-token")
+
+        self.assertNotIn("secret-token", str(raised.exception))
+        self.assertFalse(User.objects.filter(first_name="Julie").exists())
+
+    @mock.patch("api_alpha.endpoints.auth.create_user.requests.get")
+    def test_when_geocaptcha_answers_200_without_json_raises(self, mock_get):
+        """
+        Input: Géocaptcha answers 200 with an HTML body.
+        Expected: GeoCaptchaUnavailable is raised, no user created.
+        """
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b"<html></html>"
+        mock_get.return_value = response
+
+        with self.assertRaises(GeoCaptchaUnavailable):
+            self._post_with_captcha("abc")
+
+        self.assertFalse(User.objects.filter(first_name="Julie").exists())
+
+    @mock.patch("api_alpha.endpoints.auth.create_user.requests.get")
+    def test_when_geocaptcha_answers_200_with_an_unexpected_body_raises(self, mock_get):
+        """
+        Input: Géocaptcha answers 200 with JSON that is not an object holding a boolean result.
+        Expected: GeoCaptchaUnavailable is raised for each, no user created.
+        """
+        for body in ([], {}, None, {"success": True}, {"result": "true"}):
+            with self.subTest(body=body):
+                mock_get.return_value = mock.Mock(
+                    status_code=200, json=mock.Mock(return_value=body)
+                )
+
+                with self.assertRaises(GeoCaptchaUnavailable):
+                    self._post_with_captcha("abc")
+
+                self.assertFalse(User.objects.filter(first_name="Julie").exists())
+
+    @mock.patch("api_alpha.endpoints.auth.create_user.requests.get")
+    def test_when_captcha_token_is_missing_or_malformed(self, mock_get):
+        """
+        Input: no token, a non-string token, path segments and a token over 4096 characters.
+        Expected: 400 "Captcha verification failed" for each, without calling Géocaptcha.
+        """
+        for captcha_solution in [None, "", 123, ["abc"], "..", "../x", "a" * 4097]:
+            with self.subTest(captcha_solution=captcha_solution):
+                self._assert_captcha_refused(self._post_with_captcha(captcha_solution))
+
+        mock_get.assert_not_called()
 
     def test_when_captcha_configuration_is_erroneous_raises_assertion_error(self):
+        """
+        Input: captcha enabled while the Géocaptcha application id and key are missing.
+        Expected: AssertionError, the signup never passes silently.
+        """
         with self.settings(
             ENABLE_CAPTCHA=True,
-            PRIVATE_CAPTCHA_API_KEY=None,
-            PRIVATE_CAPTCHA_SITEKEY=None,
+            GEOCAPTCHA_APP_ID=None,
+            GEOCAPTCHA_API_KEY=None,
         ):
             with self.assertRaises(AssertionError):
                 self.client.post("/api/alpha/auth/users/", self.julie_data)
