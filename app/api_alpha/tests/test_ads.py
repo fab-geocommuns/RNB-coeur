@@ -1181,6 +1181,26 @@ class ADSEndpointsWithAuthTest(APITestCase):
         self.assertEqual(r.json(), {"errors": {"duplicate_usernames": ["alice"]}})
         self.assertFalse(User.objects.filter(username="alice").exists())
 
+    def test_ads_create_user_malformed_email(self):
+        """
+        Input: batch with alice (empty email, still allowed) and bob (email "bob@").
+        Expected: 400 with an email error on bob's entry only; neither alice nor bob
+        is created.
+        """
+        r = self._post_ads_users(
+            [
+                {**self._ads_user(username="alice"), "email": ""},
+                {**self._ads_user(username="bob"), "email": "bob@"},
+            ]
+        )
+
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(
+            r.json(),
+            {"errors": [{}, {"email": ["Saisissez une adresse e-mail valide."]}]},
+        )
+        self.assertFalse(User.objects.filter(username__in=["alice", "bob"]).exists())
+
     def test_ads_create_user_invalid_payload(self):
         """
         Input: a batch whose second entry only has a username, then a JSON object

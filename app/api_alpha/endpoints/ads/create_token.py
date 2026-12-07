@@ -22,7 +22,7 @@ class IsSuperUser(BasePermission):
 class _AdsUserSerializer(serializers.Serializer):
     # Lengths mirror the User and Organization columns, so a valid entry cannot fail on insert.
     username = serializers.CharField(max_length=150)
-    email = serializers.CharField(max_length=254, allow_blank=True)
+    email = serializers.EmailField(max_length=254, allow_blank=True)
     organization_name = serializers.CharField(max_length=100)
     # CharField also turns INSEE codes sent as JSON integers into strings.
     organization_managed_cities = serializers.ListField(child=serializers.CharField())
