@@ -168,7 +168,7 @@ class ContributionSummaryTest(TestCase):
         )
         self.assertEqual(
             sorted(o["name"] for o in data["top"]["organizations"]),
-            sorted(["Talence", settings.RNB_TEAM_ORG_NAME]),
+            sorted(["Commune de Talence", settings.RNB_TEAM_ORG_NAME]),
         )
         self.assertEqual(
             sorted(c["name"] for c in data["top"]["cities"]),
@@ -191,7 +191,14 @@ class ContributionSummaryTest(TestCase):
 
         self.assertEqual(
             data["top"]["users"],
-            [{"username": "alice", "organization": "Talence", "count": 1}],
+            [
+                {
+                    "username": "alice",
+                    "organization": "Commune de Talence",
+                    "organization_short_name": "Talence",
+                    "count": 1,
+                }
+            ],
         )
         self.assertEqual(
             data["top"]["cities"],
@@ -438,8 +445,8 @@ class ContributionSummaryTest(TestCase):
         """
         Input: alice (Commune de Talence) contributes twice in Gironde and once
         in Savoie.
-        Expected: the organization is shown under its short name, without
-        department.
+        Expected: the organization is shown with its full and short names,
+        without department.
         """
         edition(self.alice, IN_WINDOW, self.talence, self.gironde)
         edition(self.alice, IN_WINDOW, self.talence, self.gironde)
@@ -449,7 +456,7 @@ class ContributionSummaryTest(TestCase):
 
         self.assertEqual(
             data["top"]["organizations"],
-            [{"name": "Talence", "count": 3}],
+            [{"name": "Commune de Talence", "short_name": "Talence", "count": 3}],
         )
 
     def test_data_fix_updates_are_not_contributions(self):
@@ -486,19 +493,98 @@ class ContributionSummaryTest(TestCase):
         self.assertEqual([u["username"] for u in data["top"]["users"]], ["alice"])
         self.assertNotIn("paul", [u["username"] for u in data["newcomers"]["users"]])
 
-    def test_organization_has_the_same_name_in_every_ranking(self):
+    def test_organization_has_the_same_names_in_every_ranking(self):
         """
         Input: alice, member of "Commune de Talence" (short name "Talence"),
         contributes in the window.
-        Expected: the organization is "Talence" both next to alice and in the
-        organizations ranking.
+        Expected: the organization has its full and short names both next to
+        alice and in the organizations ranking.
         """
         edition(self.alice, IN_WINDOW, self.talence, self.gironde)
 
         data = compute_contribution_summary(now=NOW)
 
-        self.assertEqual(data["top"]["users"][0]["organization"], "Talence")
-        self.assertEqual(data["top"]["organizations"][0]["name"], "Talence")
+        user = data["top"]["users"][0]
+        organization = data["top"]["organizations"][0]
+        self.assertEqual(
+            (user["organization"], user["organization_short_name"]),
+            ("Commune de Talence", "Talence"),
+        )
+        self.assertEqual(
+            (organization["name"], organization["short_name"]),
+            ("Commune de Talence", "Talence"),
+        )
+
+    def test_organization_without_short_name(self):
+        """
+        Input: carol, member of "DDT de la Gironde" (no short name), and dan,
+        member of "Métropole" (empty short name), contribute in the window,
+        carol twice.
+        Expected: both organizations are returned under their full name, with
+        a null short name, next to their member and in the organizations
+        ranking.
+        """
+        carol = member_of(
+            ContributorUserFactory(username="carol"),
+            Organization.objects.create(name="DDT de la Gironde"),
+        )
+        dan = member_of(
+            ContributorUserFactory(username="dan"),
+            Organization.objects.create(name="Métropole", short_name=""),
+        )
+        contribution(carol, IN_WINDOW)
+        contribution(carol, IN_WINDOW)
+        contribution(dan, IN_WINDOW)
+
+        data = compute_contribution_summary(now=NOW)
+
+        self.assertEqual(
+            data["top"]["users"],
+            [
+                {
+                    "username": "carol",
+                    "organization": "DDT de la Gironde",
+                    "organization_short_name": None,
+                    "count": 2,
+                },
+                {
+                    "username": "dan",
+                    "organization": "Métropole",
+                    "organization_short_name": None,
+                    "count": 1,
+                },
+            ],
+        )
+        self.assertEqual(
+            data["top"]["organizations"],
+            [
+                {"name": "DDT de la Gironde", "short_name": None, "count": 2},
+                {"name": "Métropole", "short_name": None, "count": 1},
+            ],
+        )
+
+    def test_contributor_without_organization(self):
+        """
+        Input: bob, member of no organization, contributes in the window.
+        Expected: bob is ranked with a null organization and short name, and
+        no organization is ranked.
+        """
+        contribution(self.bob, IN_WINDOW)
+
+        data = compute_contribution_summary(now=NOW)
+
+        self.assertEqual(
+            data["top"]["users"],
+            [
+                {
+                    "username": "bob",
+                    "organization": None,
+                    "organization_short_name": None,
+                    "count": 1,
+                }
+            ],
+        )
+        self.assertEqual(data["top"]["organizations"], [])
 
     def test_email_usernames_are_not_published(self):
         """
@@ -724,13 +810,21 @@ class ContributionSummaryTest(TestCase):
 
         self.assertEqual(
             summary["rankings"]["users"],
-            [{"username": "alice", "organization": "Talence", "count": 1}],
+            [
+                {
+                    "username": "alice",
+                    "organization": "Commune de Talence",
+                    "organization_short_name": "Talence",
+                    "count": 1,
+                }
+            ],
         )
         self.assertEqual(summary["top"]["users"], summary["rankings"]["users"])
         self.assertEqual(summary["newcomers"]["users"], [{"username": "alice"}])
         self.assertEqual(summary["contributions"], {"total": 4})
         self.assertEqual(
-            summary["rankings"]["organizations"], [{"name": "Talence", "count": 3}]
+            summary["rankings"]["organizations"],
+            [{"name": "Commune de Talence", "short_name": "Talence", "count": 3}],
         )
 
     def test_first_contribution_at_the_start_of_the_period_is_new(self):
@@ -1073,6 +1167,32 @@ class ContributionSummaryApiTest(APITestCase):
         self.assertEqual(response.json()["contributions"], {"total": 0})
         self.assertEqual(cache.get(old_key), old)
 
+    def test_entry_of_the_v4_format_is_not_read(self):
+        """
+        Input: a fresh entry under the key of the v4 format (organizations
+        under a single name, short or full), as right after the deploy.
+        Expected: the summary is computed, with the full and short names of
+        the organization; the v4 entry is left to the previous code.
+        """
+        old_key = f"{CACHE_KEY}:v4:{','.join(PERIOD_KEYS)}"
+        old = {
+            "data": {key: {"from_previous_code": True} for key in PERIOD_KEYS},
+            "fresh_until": time.time() + 600,
+        }
+        cache.set(old_key, old, 600)
+        mairie = Organization.objects.create(
+            name="Commune de Talence", short_name="Talence"
+        )
+        contribution(member_of(ContributorUserFactory(), mairie), timezone.now())
+
+        response = self.client.get(f"{self.URL}?days=30")
+
+        self.assertEqual(
+            response.json()["top"]["organizations"],
+            [{"name": "Commune de Talence", "short_name": "Talence", "count": 1}],
+        )
+        self.assertEqual(cache.get(old_key), old)
+
     def test_entry_without_a_new_period_is_not_read(self):
         """
         Input: a fresh entry holding the 7, 30 and all periods, then a 90-day
@@ -1207,7 +1327,14 @@ class ContributionSummaryApiTest(APITestCase):
             self.assertEqual(ranking["since"], summary["since"])
             self.assertEqual(
                 ranking["users"],
-                [{"username": "alice", "organization": None, "count": 1}],
+                [
+                    {
+                        "username": "alice",
+                        "organization": None,
+                        "organization_short_name": None,
+                        "count": 1,
+                    }
+                ],
             )
             for name in ["users", "organizations", "cities"]:
                 self.assertEqual(summary["top"][name], ranking[name][:5])
