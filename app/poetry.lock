@@ -3796,21 +3796,6 @@ files = [
 ]
 
 [[package]]
-name = "private-captcha"
-version = "0.0.6"
-description = "Python client library for Private Captcha API"
-optional = false
-python-versions = ">=3.8"
-groups = ["main"]
-files = [
-    {file = "private_captcha-0.0.6-py3-none-any.whl", hash = "sha256:55a38631715f40f79908d28726cee9d51b4474cf1066b5293b025fa0d768538b"},
-    {file = "private_captcha-0.0.6.tar.gz", hash = "sha256:0f8f4e4615239de509bc18815e9f48e96470753cd9fed4dfdbe2180014b981c7"},
-]
-
-[package.extras]
-dev = ["black", "coverage", "pylint"]
-
-[[package]]
 name = "prometheus-client"
 version = "0.25.0"
 description = "Python client for the Prometheus monitoring system."
@@ -5994,4 +5979,4 @@ test = ["pytest", "pytest-cov"]
 [metadata]
 lock-version = "2.1"
 python-versions = "3.14.5"
-content-hash = "522c8a0b0baaca0b3aea4a77f1456ae0d511b4c64a2fd1af5ae595e69ad59d8b"
+content-hash = "539ebc5e28724807b2036707861f3a7e45c9d108303cb5e78e5228aea9fd30a6"
