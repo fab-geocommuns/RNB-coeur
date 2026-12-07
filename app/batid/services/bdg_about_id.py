@@ -80,11 +80,14 @@ def get_about_id(rnb_id: str) -> dict | None:
 
     about = rows[0]
     # An active RNB ID has not been replaced: it has no active children by definition.
-    # Skipping the lineage query also prevents an incoherent response if the building
-    # is merged or split between the two queries.
+    # Skipping the query also keeps last_active_children coherent with is_active if the
+    # building is merged or split between the queries.
     about["last_active_children"] = (
         [] if about["is_active"] else get_last_active_children(rnb_id)
     )
+    # The queries do not share a snapshot: if the building is merged or split while
+    # they run, lineage_events may already list that event while is_active is still
+    # true. The window is short and the next call is coherent.
     about["lineage_events"] = get_lineage_events(rnb_id)
 
     return about
