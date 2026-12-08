@@ -246,9 +246,7 @@ class Address(models.Model):
         - the exceptions of save_new_address.
         """
         # Check if we know this address in our db
-        address = Address._pick_match(
-            Address.objects.filter(cle_interop__iexact=cle_interop), cle_interop
-        )
+        address = Address._local_address_of_key(cle_interop)
         if address is not None:
             return address
 
@@ -258,6 +256,34 @@ class Address(models.Model):
             raise BANUnknownCleInterop
 
         return Address.save_new_address(data)
+
+    @staticmethod
+    def local_internal_ids(
+        addresses_cle_interop: list[str] | None,
+    ) -> list[int] | None:
+        """The internal_id of the local addresses of these BAN interop keys, as
+        internal_ids_creating_if_needed returns them (same order, deduplicated),
+        without querying the BAN API. None if addresses_cle_interop is None or
+        if a key matches no local address."""
+        if addresses_cle_interop is None:
+            return None
+
+        internal_ids: list[int] = []
+        for cle_interop in addresses_cle_interop:
+            address = Address._local_address_of_key(cle_interop)
+            if address is None:
+                return None
+            if address.internal_id not in internal_ids:
+                internal_ids.append(address.internal_id)
+        return internal_ids
+
+    @staticmethod
+    def _local_address_of_key(cle_interop: str) -> "Address | None":
+        """The local address holding this interop key, whatever its case (see
+        _pick_match). None if there is none."""
+        return Address._pick_match(
+            Address.objects.filter(cle_interop__iexact=cle_interop), cle_interop
+        )
 
     @staticmethod
     def fetch_or_create_from_ban_id(ban_id: UUID | str) -> "Address":

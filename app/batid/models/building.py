@@ -440,10 +440,19 @@ class Building(BuildingAbstract):
         check_and_increment_contribution_count(user)
 
         # Compared by internal_id: a key may resolve to an address holding it in
-        # another case, or holding another key (found by its BAN ID)
-        addresses_internal_id = Address.internal_ids_creating_if_needed(
-            addresses_cle_interop
-        )
+        # another case, or holding another key (found by its BAN ID).
+        # The keys are resolved locally first. The BAN is queried for the keys
+        # unknown locally only once the update is known to be allowed: a
+        # forbidden update is refused without querying the BAN nor creating
+        # addresses
+        update_checked = False
+        addresses_internal_id = Address.local_internal_ids(addresses_cle_interop)
+        if addresses_internal_id is None and addresses_cle_interop is not None:
+            self._check_update_allowed(shape)
+            update_checked = True
+            addresses_internal_id = Address.internal_ids_creating_if_needed(
+                addresses_cle_interop
+            )
 
         building_identical = (
             (status is None or status == self.status)
@@ -493,16 +502,8 @@ class Building(BuildingAbstract):
 
         self.validated_by = validated_by
 
-        if not self.is_active:
-            raise OperationOnInactiveBuilding(
-                f"Impossible de mettre à jour un identifiant inactif : {self.rnb_id}"
-            )
-        if shape:
-            assert_shape_is_valid(shape)
-            if self.shape:
-                assert_new_shape_is_close_enough(self.shape, shape)
-
-            check_building_overlap(shape, exclude_rnb_id=self.rnb_id)
+        if not update_checked:
+            self._check_update_allowed(shape)
 
         self.event_type = "update"
         self.event_id = uuid.uuid4()
@@ -550,6 +551,21 @@ class Building(BuildingAbstract):
             )
 
         self._dangerously_save_forever()
+
+    def _check_update_allowed(self, shape: GEOSGeometry | None) -> None:
+        """Raise if the building can not be updated: it is inactive, or the new
+        shape is invalid, too far from the current one or overlaps another
+        building."""
+        if not self.is_active:
+            raise OperationOnInactiveBuilding(
+                f"Impossible de mettre à jour un identifiant inactif : {self.rnb_id}"
+            )
+        if shape:
+            assert_shape_is_valid(shape)
+            if self.shape:
+                assert_new_shape_is_close_enough(self.shape, shape)
+
+            check_building_overlap(shape, exclude_rnb_id=self.rnb_id)
 
     @transaction.atomic
     @staticmethod
