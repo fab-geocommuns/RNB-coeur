@@ -54,8 +54,9 @@ NEWCOMERS_LIMIT = 8
 
 CACHE_KEY = "contribution_summary"
 # version of the response format, in the cache key: an entry cached by the
-# previous code (v3: without the long rankings) is never read
-CACHE_FORMAT_VERSION = "v4"
+# previous code (v4: organizations under a single name, short or full) is
+# never read
+CACHE_FORMAT_VERSION = "v5"
 # days parameter of every period, all cached in a single entry
 PERIOD_KEYS = [*(str(d) for d in WINDOWS_DAYS), ALL_PERIOD]
 # An entry is recomputed after an hour, but kept a day: while one request
@@ -114,12 +115,9 @@ def public_username(username: str) -> str:
     return username.split("@")[0]
 
 
-def organization_label(short_name: Optional[str], name: str) -> str:
-    """
-    Name under which an organization is shown, the same in every ranking: its
-    short name if any, else its name
-    """
-    return short_name or name
+def _short_name(value: Optional[str]) -> Optional[str]:
+    """Short name of an organization, None if it has none (null or empty)"""
+    return value or None
 
 
 def _period_start(now: datetime, days: Optional[int]) -> Optional[datetime]:
@@ -268,9 +266,8 @@ def _organization_stats(users: list[dict], keys: list[str]) -> list[dict]:
             user["organization_id"],
             {
                 "id": user["organization_id"],
-                "name": organization_label(
-                    user["organization_short_name"], user["organization_name"]
-                ),
+                "name": user["organization_name"],
+                "short_name": _short_name(user["organization_short_name"]),
                 "first_at": user["first_at"],
             }
             | {f"n_{key}": 0 for key in keys},
@@ -333,13 +330,10 @@ def _ranked_lists(
         "users": [
             {
                 "username": public_username(u["username"]),
-                "organization": (
-                    organization_label(
-                        u["organization_short_name"], u["organization_name"]
-                    )
-                    if u["organization_name"]
-                    else None
-                ),
+                # full and short names of the current organization, as in the
+                # other endpoints, both null without organization
+                "organization": u["organization_name"],
+                "organization_short_name": _short_name(u["organization_short_name"]),
                 "count": u[f"n_{key}"],
             }
             for u in _ranked(_listed(users), key, "user_id")
@@ -347,7 +341,7 @@ def _ranked_lists(
         # by the contributions of their current members. No department: a
         # national organization contributes everywhere
         "organizations": [
-            {"name": o["name"], "count": o[f"n_{key}"]}
+            {"name": o["name"], "short_name": o["short_name"], "count": o[f"n_{key}"]}
             for o in _ranked(organizations, key, "id")
         ],
         "cities": [

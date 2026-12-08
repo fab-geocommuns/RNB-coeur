@@ -66,14 +66,20 @@ _RANKED_USER = {
         "username": _USERNAME,
         "organization": {
             "type": ["string", "null"],
-            "description": "Nom court, sinon nom complet, de l'organisation actuelle du contributeur ; null s'il n'en a pas.",
+            "description": "Nom complet de l'organisation actuelle du contributeur ; null s'il n'en a pas.",
+            "example": "Commune de Talence",
+        },
+        "organization_short_name": {
+            "type": ["string", "null"],
+            "description": "Nom court de l'organisation actuelle du contributeur ; null s'il n'a pas d'organisation ou si elle n'a pas de nom court.",
+            "example": "Talence",
         },
         "count": {
             "type": "integer",
             "description": "Nombre de contributions sur la période.",
         },
     },
-    "required": ["username", "organization", "count"],
+    "required": ["username", "organization", "organization_short_name", "count"],
 }
 
 _RANKED_ORGANIZATION = {
@@ -81,14 +87,20 @@ _RANKED_ORGANIZATION = {
     "properties": {
         "name": {
             "type": "string",
-            "description": "Nom court, sinon nom complet, de l'organisation.",
+            "description": "Nom complet de l'organisation.",
+            "example": "Commune de Talence",
+        },
+        "short_name": {
+            "type": ["string", "null"],
+            "description": "Nom court de l'organisation ; null si elle n'en a pas.",
+            "example": "Talence",
         },
         "count": {
             "type": "integer",
             "description": "Nombre de contributions de ses membres actuels sur la période.",
         },
     },
-    "required": ["name", "count"],
+    "required": ["name", "short_name", "count"],
 }
 
 _RANKED_CITY = {
