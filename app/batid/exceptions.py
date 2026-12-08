@@ -32,8 +32,8 @@ class BANCleInteropConflict(Exception):
 
 
 class BalAddressConflict(Exception):
-    """The address of a BAL row matches no single local address and can not be
-    created: its key is held by another address, or by several ones"""
+    """The address of a BAL row matches no single local address: its key is held
+    by several local addresses which can not be told apart"""
 
 
 class BanFileDuplicateBanIdError(Exception):
