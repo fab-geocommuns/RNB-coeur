@@ -8,6 +8,8 @@ from batid.exceptions import (
     BANCleInteropConflict,
     BANUnknownBanId,
     BANUnknownCleInterop,
+    InvalidWGS84Geometry,
+    OperationOnInactiveBuilding,
 )
 from batid.models import Address, Building, City
 from batid.models.others import BAN_API_TIMEOUT
@@ -690,3 +692,122 @@ class BuildingAddressesInAnotherCaseTest(TestCase):
         self.assertEqual(building.addresses_internal_id, [address.internal_id])
         self.assertEqual(Address.objects.count(), 1)
         get_mock.assert_not_called()
+
+
+@mock.patch("batid.models.others.requests.get")
+class BuildingUpdateChecksBeforeBanTest(TestCase):
+    """Building.update refuses a forbidden update before querying the BAN for
+    the addresses unknown locally."""
+
+    SHAPE = GEOSGeometry(
+        "POLYGON((2.3100 48.8500, 2.3102 48.8500, 2.3102 48.8502, "
+        "2.3100 48.8502, 2.3100 48.8500))",
+        srid=4326,
+    )
+
+    def _building(self, user):
+        create_address("75107_8909_00002_b")
+        building = Building.create_new(
+            user=user,
+            event_origin={"source": "test"},
+            status="constructed",
+            addresses_cle_interop=["75107_8909_00002_b"],
+            shape=self.SHAPE,
+            ext_ids=[],
+        )
+        building.refresh_from_db()
+        return building
+
+    def test_inactive_building_with_unknown_key(self, get_mock):
+        """
+        Input: an inactive building, updated with addresses_cle_interop holding
+        "75107_8909_00003", unknown locally.
+        Expected: OperationOnInactiveBuilding, no BAN query, no address
+        created.
+        """
+        user = ContributorUserFactory()
+        building = self._building(user)
+        building.deactivate(user=user, event_origin={"source": "test"})
+
+        with self.assertRaises(OperationOnInactiveBuilding):
+            building.update(
+                user=user,
+                event_origin={"source": "test"},
+                status=None,
+                addresses_cle_interop=["75107_8909_00002_b", "75107_8909_00003"],
+            )
+
+        get_mock.assert_not_called()
+        self.assertEqual(Address.objects.count(), 1)
+
+    def test_invalid_shape_with_unknown_key(self, get_mock):
+        """
+        Input: an active building, updated with an invalid (self-intersecting)
+        shape and addresses_cle_interop holding "75107_8909_00003", unknown
+        locally.
+        Expected: InvalidWGS84Geometry, no BAN query, no address created.
+        """
+        user = ContributorUserFactory()
+        building = self._building(user)
+        bowtie = GEOSGeometry(
+            "POLYGON((2.3100 48.8500, 2.3102 48.8502, 2.3102 48.8500, "
+            "2.3100 48.8502, 2.3100 48.8500))",
+            srid=4326,
+        )
+
+        with self.assertRaises(InvalidWGS84Geometry):
+            building.update(
+                user=user,
+                event_origin={"source": "test"},
+                status=None,
+                addresses_cle_interop=["75107_8909_00003"],
+                shape=bowtie,
+            )
+
+        get_mock.assert_not_called()
+        self.assertEqual(Address.objects.count(), 1)
+
+    def test_unknown_key_resolving_to_linked_address_is_a_no_op(self, get_mock):
+        """
+        Input: a validated building linked to the address "75107_8909_00002_b"
+        holding BAN_ID; updated with addresses_cle_interop=["75107_8909_00009"],
+        unknown locally, which the BAN gives BAN_ID (reliable city).
+        Expected: nothing happens: same event_id, validated_by kept, no address
+        created.
+        """
+        cache.clear()
+        City.objects.create(code_insee="75056", name="Paris", has_reliable_ban_ids=True)
+        user = ContributorUserFactory()
+        address = create_address("75107_8909_00002_b", ban_id=BAN_ID)
+        building = Building.create_new(
+            user=user,
+            event_origin={"source": "test"},
+            status="constructed",
+            addresses_cle_interop=["75107_8909_00002_b"],
+            shape=self.SHAPE,
+            ext_ids=[],
+            is_valid=True,
+        )
+        building.refresh_from_db()
+        event_id = building.event_id
+        get_mock.side_effect = fake_ban(
+            {
+                f"{LOOKUP_URL}75107_8909_00009": (
+                    200,
+                    lookup_data("75107_8909_00009", BAN_ID),
+                ),
+            }
+        )
+
+        building.update(
+            user=user,
+            event_origin={"source": "test"},
+            status=None,
+            addresses_cle_interop=["75107_8909_00009"],
+        )
+
+        building.refresh_from_db()
+        self.assertEqual(building.event_id, event_id)
+        self.assertEqual(building.validated_by, [user.id])
+        self.assertEqual(building.addresses_internal_id, [address.internal_id])
+        self.assertEqual(Address.objects.count(), 1)
