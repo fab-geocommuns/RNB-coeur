@@ -359,9 +359,14 @@ class Address(models.Model):
           nothing is created. It may hold the key in another case, or another
           key if it holds the BAN ID. Matched by its key, it gets the kept BAN
           ID, as the BAN import does;
-        - if the key is held by a local address with another BAN ID (the BAN
-          has given the key to another address), BANCleInteropConflict is
-          raised. The BAN import settles it.
+        - if the key is held by a single local address with another BAN ID,
+          the BAN may have renewed its BAN ID. As the BAN import does (rule
+          B), it is returned with the kept BAN ID replacing its own if it is
+          close to the BAN address (see matches_ban_row) and its own BAN ID is
+          no longer active at the BAN;
+        - otherwise, if the key is held by a local address with another BAN
+          ID (the BAN has given the key to another address),
+          BANCleInteropConflict is raised. The BAN import settles it.
 
         Raises BANBadResultType if the BAN result is not an address ("numero").
         """
@@ -392,9 +397,16 @@ class Address(models.Model):
             return existing
 
         # With a BAN ID, resolve_local_ban_address skips the addresses holding
-        # this key with another BAN ID: the key has been reassigned, a conflict
+        # this key with another BAN ID: either the BAN has renewed the BAN ID
+        # of the address, or the key has been reassigned, a conflict
         if ban_id is not None:
-            if Address.objects.filter(cle_interop__iexact=cle_interop).exists():
+            holders = list(Address.objects.filter(cle_interop__iexact=cle_interop)[:2])
+            if len(holders) == 1 and Address._ban_id_renewed(holders[0], data):
+                holder = holders[0]
+                holder.ban_id = ban_id
+                holder.save(update_fields=["ban_id", "updated_at"])
+                return holder
+            if holders:
                 raise BANCleInteropConflict(
                     f"L'adresse {cle_interop} (BAN ID {ban_id}) a la clé d'une autre adresse"
                 )
@@ -411,6 +423,39 @@ class Address(models.Model):
             city_insee_code=city_insee_code,
             ban_id=ban_id,
         )
+
+    @staticmethod
+    def _ban_id_renewed(address: "Address", data: dict) -> bool:
+        """
+        Whether the BAN has renewed the BAN ID of a local address holding the
+        key of a BAN lookup result with another BAN ID: the address is close
+        to the BAN one (see matches_ban_row) and its BAN ID is no longer
+        active at the BAN. Same criterion as the BAN import (rule B), the BAN
+        file being replaced by the BAN API.
+
+        The BAN is queried only if the address is close.
+        """
+        # Imported here: update_addresses_ban imports batid.models
+        from batid.services.imports.update_addresses_ban import matches_ban_row
+
+        if not matches_ban_row(address, Address._lookup_as_ban_row(data)):
+            return False
+        return Address._fetch_active_ban_address(address.ban_id) is None
+
+    @staticmethod
+    def _lookup_as_ban_row(data: dict) -> dict:
+        """A BAN lookup result in the format of a BAN file row, as read by
+        matches_ban_row."""
+        return {
+            "numero": str(data.get("numero") or ""),
+            "rep": data.get("suffixe") or "",
+            "nom_voie": (data.get("voie") or {}).get("nomVoie") or "",
+            "code_postal": data.get("codePostal") or "",
+            "code_insee": data["commune"]["code"] or "",
+            "nom_commune": data["commune"].get("nom") or "",
+            "lon": str(data["lon"]) if data.get("lon") is not None else "",
+            "lat": str(data["lat"]) if data.get("lat") is not None else "",
+        }
 
     @staticmethod
     def _valid_ban_id(ban_id: UUID | str) -> UUID:
@@ -445,6 +490,22 @@ class Address(models.Model):
             raise BANAPIDown
 
     @staticmethod
+    def _fetch_active_ban_address(ban_id: UUID) -> dict | None:
+        """The BAN address API answer for a BAN ID, None if the BAN does not
+        know it or gives it as inactive."""
+        r = Address._ban_api_get(f"{BAN_ADDRESS_URL}{ban_id}")
+
+        if r.status_code == 404:
+            return None
+        if r.status_code != 200:
+            raise BANAPIDown
+
+        ban_address = r.json().get("response") or {}
+        if not ban_address.get("isActive"):
+            return None
+        return ban_address
+
+    @staticmethod
     def _fetch_ban_address_by_ban_id(ban_id: UUID) -> dict | None:
         """
         The BAN lookup of an address BAN ID, None if the BAN does not know it.
@@ -454,18 +515,14 @@ class Address(models.Model):
         if the BAN ID is unknown or inactive, has no interop key, or if the
         lookup of its key returns another BAN ID.
         """
-        r = Address._ban_api_get(f"{BAN_ADDRESS_URL}{ban_id}")
-
-        if r.status_code == 404:
+        ban_address = Address._fetch_active_ban_address(ban_id)
+        if ban_address is None:
             return None
-        if r.status_code != 200:
-            raise BANAPIDown
 
-        ban_address = r.json().get("response") or {}
         cle_interop = ((ban_address.get("meta") or {}).get("bal") or {}).get(
             "cleInterop"
         )
-        if not ban_address.get("isActive") or not cle_interop:
+        if not cle_interop:
             return None
 
         data = Address._fetch_ban_address_by_cle_interop(cle_interop)
