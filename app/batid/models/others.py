@@ -234,9 +234,10 @@ class Address(models.Model):
     @staticmethod
     def fetch_or_create_from_cle_interop(cle_interop: str) -> "Address":
         """
-        Return the local address holding this interop key (whatever its case).
-        If there is none, the address is fetched from the BAN API by this key
-        and saved (see save_new_address).
+        Return the local address holding this interop key (whatever its case;
+        among several, the one holding the exact key, see _pick_match). If
+        there is none, the address is fetched from the BAN API by this key and
+        saved (see save_new_address).
 
         Raises:
         - BANUnknownCleInterop if the BAN does not know the key;
@@ -245,7 +246,9 @@ class Address(models.Model):
         - the exceptions of save_new_address.
         """
         # Check if we know this address in our db
-        address = Address.objects.filter(cle_interop__iexact=cle_interop).first()
+        address = Address._pick_match(
+            Address.objects.filter(cle_interop__iexact=cle_interop), cle_interop
+        )
         if address is not None:
             return address
 
@@ -357,8 +360,11 @@ class Address(models.Model):
         - if a local address matches the BAN data (same rules as
           resolve_local_ban_address, with the kept BAN ID), it is returned and
           nothing is created. It may hold the key in another case, or another
-          key if it holds the BAN ID. Matched by its key, it gets the kept BAN
-          ID, as the BAN import does;
+          key if it holds the BAN ID. Among several, the one holding the exact
+          key is returned (see _pick_match). Matched by its key, it gets the
+          kept BAN ID as the BAN import does (rule B): only if it is the single
+          address holding the key and is close to the BAN address (see
+          matches_ban_row);
         - if the key is held by a single local address with another BAN ID,
           the BAN may have renewed its BAN ID. As the BAN import does (rule
           B), it is returned with the kept BAN ID replacing its own if it is
@@ -388,10 +394,16 @@ class Address(models.Model):
 
         # A local address matching this data is returned. Found by its key while
         # the BAN gives a reliable BAN ID, it has no BAN ID yet: it gets this one
+        # if nothing makes the match doubtful
         match = resolve_local_ban_address(cle_interop, ban_id)
-        existing = match.addresses.first()
+        existing = Address._pick_match(match.addresses, cle_interop)
         if existing is not None:
-            if ban_id is not None and match.found_with == "cle_interop":
+            if (
+                ban_id is not None
+                and match.found_with == "cle_interop"
+                and match.addresses.count() == 1
+                and Address._close_to_ban_address(existing, data)
+            ):
                 existing.ban_id = ban_id
                 existing.save(update_fields=["ban_id", "updated_at"])
             return existing
@@ -435,12 +447,29 @@ class Address(models.Model):
 
         The BAN is queried only if the address is close.
         """
+        if not Address._close_to_ban_address(address, data):
+            return False
+        return Address._fetch_active_ban_address(address.ban_id) is None
+
+    @staticmethod
+    def _close_to_ban_address(address: "Address", data: dict) -> bool:
+        """Whether a local address is close to a BAN lookup result, with the
+        criterion of the BAN import (see matches_ban_row)."""
         # Imported here: update_addresses_ban imports batid.models
         from batid.services.imports.update_addresses_ban import matches_ban_row
 
-        if not matches_ban_row(address, Address._lookup_as_ban_row(data)):
-            return False
-        return Address._fetch_active_ban_address(address.ban_id) is None
+        return matches_ban_row(address, Address._lookup_as_ban_row(data))
+
+    @staticmethod
+    def _pick_match(addresses, cle_interop: str) -> "Address | None":
+        """One address among addresses matching an interop key: the one
+        holding the exact key if any, else the oldest one. None if there is
+        none."""
+        candidates = list(addresses.order_by("internal_id"))
+        for address in candidates:
+            if address.cle_interop == cle_interop:
+                return address
+        return candidates[0] if candidates else None
 
     @staticmethod
     def _lookup_as_ban_row(data: dict) -> dict:
