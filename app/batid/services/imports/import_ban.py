@@ -5,7 +5,7 @@ import uuid
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Optional, TextIO
 
 import requests
 from batid.exceptions import BanFileDuplicateBanIdError, BanFileTruncatedError
@@ -133,7 +133,8 @@ def import_ban_addresses(
     ID is ignored. Each row is handled by one of these rules:
     - A: an address holds its reliable BAN ID. Its interop key and fields are
       aligned on the row, unless the key is held by another address
-      ("ambiguous").
+      ("ambiguous"). A successful comparison not applied yet is marked as done
+      (see _BanRowsImporter._supersede_comparison).
     - B: else, an address holds its interop key (case-insensitive). Only the
       BAN ID is set, if the row has a reliable one, if the address position
       matches the row (see matches_ban_row) and if the current BAN ID of the
@@ -172,11 +173,15 @@ def import_ban_addresses(
     file_path = src.find(src.filename)
 
     reliable_cities: dict[str, bool] = {}
-    scan = _scan_ban_file(file_path, reliable_cities)
-    _check_file_not_truncated(dpt, scan.rows_count)
-
-    importer = _BanRowsImporter(scan.ban_ids, reliable_cities)
+    # Opened once for the checks and the import: another download of the
+    # department may replace the file meanwhile, and the import must read the
+    # version that was checked
     with open(file_path, "r") as f:
+        scan = _scan_ban_file(f, reliable_cities)
+        _check_file_not_truncated(dpt, scan.rows_count)
+
+        importer = _BanRowsImporter(scan.ban_ids, reliable_cities)
+        f.seek(0)
         reader = csv.DictReader(f, delimiter=";")
         batch = []
         for row in reader:
@@ -205,7 +210,7 @@ class _BanFileScan:
     upper_keys: set[str]
 
 
-def _scan_ban_file(file_path: str, reliable_cities: dict) -> _BanFileScan:
+def _scan_ban_file(f: TextIO, reliable_cities: dict) -> _BanFileScan:
     """Read the whole BAN file once before importing it. Raises
     BanFileDuplicateBanIdError if a reliable BAN ID is on several rows."""
     rows_count = 0
@@ -214,19 +219,18 @@ def _scan_ban_file(file_path: str, reliable_cities: dict) -> _BanFileScan:
     # reliable BAN ID -> keys of its rows
     reliable_ban_ids_keys: dict[str, list[str]] = {}
 
-    with open(file_path, "r") as f:
-        reader = csv.DictReader(f, delimiter=";")
-        for row in reader:
-            rows_count += 1
-            upper_keys.add(row["id"].upper())
+    reader = csv.DictReader(f, delimiter=";")
+    for row in reader:
+        rows_count += 1
+        upper_keys.add(row["id"].upper())
 
-            ban_id = _row_ban_id(row)
-            if ban_id:
-                ban_ids.add(ban_id)
+        ban_id = _row_ban_id(row)
+        if ban_id:
+            ban_ids.add(ban_id)
 
-            reliable_ban_id = _reliable_ban_id(row, reliable_cities)
-            if reliable_ban_id:
-                reliable_ban_ids_keys.setdefault(reliable_ban_id, []).append(row["id"])
+        reliable_ban_id = _reliable_ban_id(row, reliable_cities)
+        if reliable_ban_id:
+            reliable_ban_ids_keys.setdefault(reliable_ban_id, []).append(row["id"])
 
     duplicates = {
         ban_id: keys for ban_id, keys in reliable_ban_ids_keys.items() if len(keys) > 1
@@ -353,6 +357,8 @@ class _BanRowsImporter:
         self._ban_id_updated: dict[int, Address] = {}
         self._fields_updated: dict[int, Address] = {}
         self._created: list[Address] = []
+        # internal_id of the addresses whose pending comparison is superseded
+        self._comparisons_superseded: list[int] = []
 
         for row in rows:
             self._row_counted = False
@@ -426,6 +432,7 @@ class _BanRowsImporter:
 
             self._change_key(address, key)
 
+        self._supersede_comparison(address)
         if self._align_fields(address, row):
             self._count("fields_updated")
 
@@ -531,6 +538,23 @@ class _BanRowsImporter:
             self._mark_updated(self._fields_updated, address)
         return changed
 
+    def _supersede_comparison(self, address: Address) -> None:
+        """A successful comparison not applied yet holds the BAN address of an
+        older file. Applied after rule A by update_addresses_from_ban_comparison,
+        it would restore old values, or a key taken meanwhile by another
+        address. The address, now aligned on the file, is marked as done."""
+        # Imported here: update_addresses_ban imports this module
+        from batid.services.imports.update_addresses_ban import COMPARISON_SUCCESS
+
+        if (
+            address.ban_update_flag != COMPARISON_SUCCESS
+            or address.ban_update_done is True
+        ):
+            return
+        address.ban_update_done = True
+        if address.internal_id is not None:
+            self._comparisons_superseded.append(address.internal_id)
+
     def _mark_updated(self, updated: dict[int, Address], address: Address) -> None:
         # An address created in this batch is written as is by bulk_create
         if address.internal_id is not None:
@@ -560,6 +584,13 @@ class _BanRowsImporter:
                     [*fields, "updated_at"],
                     batch_size=BULK_UPDATE_BATCH_SIZE,
                 )
+
+            # Same transaction as the key changes: a key freed here can not be
+            # restored by a pending comparison
+            if self._comparisons_superseded:
+                Address.objects.filter(
+                    internal_id__in=self._comparisons_superseded
+                ).update(ban_update_done=True)
 
             # ignore_conflicts: an address created meanwhile by another process
             # must not abort the import
