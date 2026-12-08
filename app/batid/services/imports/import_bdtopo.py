@@ -347,7 +347,7 @@ def _bdtopo_release_dates() -> list:
     ]
 
 
-def bdtopo_dpts_list(dpt_start: str = None, dpt_end: str = None):  # type: ignore[assignment] # type: ignore[assignment]
+def bdtopo_dpts_list(dpt_start: str = None, dpt_end: str = None):  # type: ignore[assignment]
 
     # Terres australes et antarctiques françaises (984),
     # Wallis-et-Futuna (986),

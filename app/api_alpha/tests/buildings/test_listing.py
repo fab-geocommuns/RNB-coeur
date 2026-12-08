@@ -998,6 +998,78 @@ class BuildingsWithPlots(APITestCase):
         self.assertDictEqual(data, expected_wo_plots)
 
 
+class ListingStatusAndActivityTest(APITestCase):
+    BBOX = "1.06,46.63,1.07,46.64"
+
+    def setUp(self):
+        point = GEOSGeometry("POINT(1.0655 46.6341)", srid=4326)
+        for rnb_id, status, is_active in (
+            ("CONSTRUCTED1", "constructed", True),
+            ("NOTUSABLE001", "notUsable", True),
+            ("DEMOLISHED01", "demolished", True),
+            ("INACTIVE0001", "constructed", False),
+        ):
+            Building.objects.create(
+                rnb_id=rnb_id,
+                shape=point,
+                point=point,
+                status=status,
+                is_active=is_active,
+            )
+
+    def _rnb_ids(self, query: str) -> set[str]:
+        r = self.client.get(f"/api/alpha/buildings/?bbox={self.BBOX}{query}")
+        self.assertEqual(r.status_code, 200, r.content)
+        return {b["rnb_id"] for b in r.json()["results"]}
+
+    def test_default_status_and_all(self):
+        """
+        Input: listing without status, then with status=all.
+        Expected: real buildings (constructed, notUsable) by default, every status
+        with "all".
+        """
+        self.assertEqual(self._rnb_ids(""), {"CONSTRUCTED1", "NOTUSABLE001"})
+        self.assertEqual(
+            self._rnb_ids("&status=all"),
+            {"CONSTRUCTED1", "NOTUSABLE001", "DEMOLISHED01"},
+        )
+
+    def test_inactive_excluded_from_list_but_returned_by_lookup(self):
+        """
+        Input: an inactive building, listed then looked up by its RNB ID.
+        Expected: absent from the listing, even with status=all; returned by the
+        lookup with is_active false.
+        """
+        self.assertNotIn("INACTIVE0001", self._rnb_ids("&status=all"))
+
+        r = self.client.get("/api/alpha/buildings/INACTIVE0001/")
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(r.json()["is_active"])
+
+    def test_geojson_format_has_feature_collection_at_root(self):
+        """
+        Input: listing with format=geojson.
+        Expected: a FeatureCollection at the root of the response, paginated through
+        "links", without "results", "next" or "previous".
+        """
+        r = self.client.get(f"/api/alpha/buildings/?bbox={self.BBOX}&format=geojson")
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertEqual(data["type"], "FeatureCollection")
+        self.assertEqual(len(data["features"]), 2)
+        self.assertIn("links", data)
+        for key in ("results", "next", "previous"):
+            self.assertNotIn(key, data)
+
+    def test_unknown_insee_code_is_404(self):
+        """
+        Input: listing filtered on an INSEE code matching no city.
+        Expected: 404.
+        """
+        r = self.client.get("/api/alpha/buildings/?insee_code=99999")
+        self.assertEqual(r.status_code, 404)
+
+
 class ListingMultipleStatusTest(APITestCase):
     BBOX = "1.06,46.63,1.07,46.64"
 
@@ -1270,16 +1342,31 @@ class ListingAddressFilterTest(APITestCase):
 
     def test_filter_can_use_upper_index(self):
         """
-        Input: helper called with a cle_interop, sequential scans disabled.
-        Expected: the query plan uses address_cle_interop_upper_idx.
+        Input: helper called with a cle_interop; then the same lookup on
+        batid_address alone, sequential scans disabled.
+        Expected: the helper filters on UPPER(cle_interop), and that expression is
+        served by address_cle_interop_upper_idx.
         """
+        # The plan of the helper's own query is not asserted: on a few rows,
+        # reaching the addresses through their primary key from the link table is
+        # as cheap as the upper index, and the tie depends on the table statistics.
+        # The table alias differs: "U1" in the helper's subquery
+        upper_expr = r'UPPER\("\w+"\."cle_interop"::text\)'
         qs = filter_bdgs_by_address(
             Building.objects.all(), cle_interop="2a004_abcd_00001"
         )
+        self.assertRegex(str(qs.query), upper_expr)
+
+        # On a single table with no ordering, an index without a matching condition
+        # is never considered: the only alternative left is the disabled seq scan.
+        addresses = Address.objects.filter(
+            cle_interop__iexact="2a004_abcd_00001"
+        ).order_by()
+        self.assertRegex(str(addresses.query), upper_expr)
         with connection.cursor() as cursor:
             cursor.execute("SET LOCAL enable_seqscan = off")
 
-        self.assertIn("address_cle_interop_upper_idx", qs.explain())
+        self.assertIn("address_cle_interop_upper_idx", addresses.explain())
 
     def test_helper_without_criterion(self):
         """

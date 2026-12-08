@@ -82,8 +82,9 @@ class UserCreation(APITestCase):
         )
 
         # check also that you cannot create a new user with an email being an existing username
+        User.objects.create_user(username="old.account@exemple.fr")
         new_data = self.julie_data.copy()
-        new_data["email"] = self.julie_data["username"]
+        new_data["email"] = "old.account@exemple.fr"
         new_data["username"] = "another_username"
         response = self.client.post("/api/alpha/auth/users/", new_data)
         self.assertEqual(response.status_code, 400)
@@ -93,6 +94,27 @@ class UserCreation(APITestCase):
                 "email": ["Un utilisateur avec cette adresse email existe déjà."],
             },
         )
+
+    @mock.patch("api_alpha.endpoints.auth.create_user.validate_captcha")
+    def test_malformed_email_is_rejected(self, mock_validate_captcha):
+        """
+        Input: signups whose email is not an address ("juju", "julie@", "julie b@exemple.com",
+        "julie@exemple").
+        Expected: 400 with an error on the email field only, no user created, no email sent.
+        """
+        for malformed in ["juju", "julie@", "julie b@exemple.com", "julie@exemple"]:
+            with self.subTest(email=malformed):
+                data = {**self.julie_data, "email": malformed}
+                with self.captureOnCommitCallbacks(execute=True):
+                    response = self.client.post("/api/alpha/auth/users/", data)
+
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json(),
+                    {"email": ["Saisissez une adresse e-mail valide."]},
+                )
+                self.assertFalse(User.objects.exists())
+                self.assertEqual(len(mail.outbox), 0)
 
     @mock.patch("api_alpha.endpoints.auth.create_user.validate_captcha")
     def test_mandatory_info(self, mock_validate_captcha):
