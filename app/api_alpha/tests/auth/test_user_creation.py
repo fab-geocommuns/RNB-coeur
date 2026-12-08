@@ -1,13 +1,33 @@
 import re
+import time
 from unittest import mock
 from urllib.parse import urlparse
 
+import altcha
 from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.core import mail
-from private_captcha.models import VerifyOutput
+from django.core.exceptions import ImproperlyConfigured
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
+
+CAPTCHA_SECRET = "test-secret"
+
+
+def solved_captcha(
+    *, secret: str = CAPTCHA_SECRET, expires_in_seconds: int = 60
+) -> str:
+    # Cheap challenge (cost 1, counter 5): solved in a few milliseconds.
+    challenge = altcha.create_challenge(
+        "PBKDF2/SHA-256",
+        1,
+        counter=5,
+        expires_at=int(time.time()) + expires_in_seconds,
+        hmac_secret=secret,
+    )
+    solution = altcha.solve_challenge(challenge)
+    assert solution is not None
+    return altcha.Payload(challenge, solution).to_base64()
 
 
 class UserCreation(APITestCase):
@@ -218,30 +238,91 @@ class UserCreation(APITestCase):
         julie.refresh_from_db()
         self.assertFalse(julie.is_active)
 
-    @mock.patch("batid.tasks.create_sandbox_user.delay")
-    @mock.patch(
-        "private_captcha.Client.verify",
-        return_value=VerifyOutput.from_dict({"success": False}),
-    )
-    def test_when_captcha_is_invalid(self, mock_verify, _):
-        with self.settings(
-            ENABLE_CAPTCHA=True,
-            PRIVATE_CAPTCHA_API_KEY="test",
-            PRIVATE_CAPTCHA_SITEKEY="test",
-        ):
-            response = self.client.post("/api/alpha/auth/users/", self.julie_data)
-            self.assertEqual(response.status_code, 400)
-            self.assertIn("Captcha verification failed", response.json()["detail"])
-            self.assertFalse(User.objects.filter(first_name="Julie").exists())
+    def _post_with_captcha(self, *, captcha_solution, data=None):
+        with self.settings(ENABLE_CAPTCHA=True, ALTCHA_HMAC_SECRET=CAPTCHA_SECRET):
+            return self.client.post(
+                "/api/alpha/auth/users/",
+                {**(data or self.julie_data), "captcha_solution": captcha_solution},
+                format="json",
+            )
 
-    def test_when_captcha_configuration_is_erroneous_raises_assertion_error(self):
-        with self.settings(
-            ENABLE_CAPTCHA=True,
-            PRIVATE_CAPTCHA_API_KEY=None,
-            PRIVATE_CAPTCHA_SITEKEY=None,
-        ):
-            with self.assertRaises(AssertionError):
-                self.client.post("/api/alpha/auth/users/", self.julie_data)
+    def _assert_captcha_refused(self, response):
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"detail": "Captcha verification failed"})
+        self.assertFalse(User.objects.filter(first_name="Julie").exists())
+
+    def test_when_captcha_is_valid(self):
+        """Captcha on, payload solving a challenge signed with our secret: the
+        user is created (201)."""
+        response = self._post_with_captcha(captcha_solution=solved_captcha())
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(User.objects.filter(first_name="Julie").exists())
+
+    def test_when_captcha_is_invalid(self):
+        """Captcha on, a string that is not an ALTCHA payload: 400 "Captcha
+        verification failed", no user."""
+        self._assert_captcha_refused(
+            self._post_with_captcha(captcha_solution="garbage")
+        )
+
+    def test_when_captcha_solution_is_missing_or_not_a_string(self):
+        """Captcha on, captcha_solution missing, null, a JSON object or a number:
+        400 "Captcha verification failed" (never a 500), no user."""
+        for captcha_solution in [None, {"challenge": {}}, 42]:
+            with self.subTest(captcha_solution=captcha_solution):
+                self._assert_captcha_refused(
+                    self._post_with_captcha(captcha_solution=captcha_solution)
+                )
+        with self.settings(ENABLE_CAPTCHA=True, ALTCHA_HMAC_SECRET=CAPTCHA_SECRET):
+            response = self.client.post(
+                "/api/alpha/auth/users/", self.julie_data, format="json"
+            )
+        self._assert_captcha_refused(response)
+
+    def test_when_captcha_is_signed_with_another_secret(self):
+        """Captcha on, payload of a challenge signed with another secret: 400,
+        no user."""
+        self._assert_captcha_refused(
+            self._post_with_captcha(
+                captcha_solution=solved_captcha(secret="other-secret")
+            )
+        )
+
+    def test_when_captcha_has_expired(self):
+        """Captcha on, payload of a challenge whose expiry is past: 400, no
+        user."""
+        self._assert_captcha_refused(
+            self._post_with_captcha(
+                captcha_solution=solved_captcha(expires_in_seconds=-1)
+            )
+        )
+
+    def test_same_captcha_is_accepted_until_it_expires(self):
+        """Captcha on, the same valid payload posted for two different accounts:
+        both are created (no record of used challenges, accepted ceiling)."""
+        payload = solved_captcha()
+        first = self._post_with_captcha(captcha_solution=payload)
+        second = self._post_with_captcha(
+            captcha_solution=payload,
+            data={
+                **self.julie_data,
+                "email": "julie.b+replay@exemple.com",
+                "username": "juju-replay",
+            },
+        )
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 201)
+
+    def test_when_captcha_secret_is_missing_raises(self):
+        """Captcha on and ALTCHA_HMAC_SECRET empty: ImproperlyConfigured is
+        raised (a 500), no user."""
+        with self.settings(ENABLE_CAPTCHA=True, ALTCHA_HMAC_SECRET=""):
+            with self.assertRaises(ImproperlyConfigured):
+                self.client.post(
+                    "/api/alpha/auth/users/",
+                    {**self.julie_data, "captcha_solution": solved_captcha()},
+                )
+        self.assertFalse(User.objects.filter(first_name="Julie").exists())
 
     @mock.patch("batid.tasks.create_sandbox_user.delay")
     @mock.patch("api_alpha.endpoints.auth.create_user.is_captcha_valid")
