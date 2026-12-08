@@ -13,7 +13,7 @@ def keys(match) -> set:
     return set(match.addresses.values_list("cle_interop", flat=True))
 
 
-class ResolveBanAddressTestCase(TestCase):
+class ResolveLocalBanAddressTestCase(TestCase):
     def test_ban_id_held_locally(self):
         """
         Input: a local address holds the BAN ID, under another key; another local

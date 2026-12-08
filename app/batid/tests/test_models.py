@@ -1204,6 +1204,33 @@ class TestSaveNewAddress(TestCase):
 
         self.assertEqual(address.ban_id, uuid.UUID(self.DATA["banId"]))
 
+    def test_save_new_address_twice(self):
+        """
+        Input: the same BAN lookup data saved twice, its city 01001 has reliable
+        BAN IDs.
+        Expected: the second save returns the address created by the first one,
+        no conflict is raised, a single address exists.
+        """
+        City.objects.create(code_insee="01001", name="A", has_reliable_ban_ids=True)
+
+        first = Address.save_new_address(self.DATA)
+        second = Address.save_new_address(self.DATA)
+
+        self.assertEqual(second, first)
+        self.assertEqual(Address.objects.count(), 1)
+
+    def test_save_new_address_ignores_malformed_ban_id(self):
+        """
+        Input: BAN lookup data whose banId is not a UUID, its city 01001 has
+        reliable BAN IDs.
+        Expected: the address is created without BAN ID.
+        """
+        City.objects.create(code_insee="01001", name="A", has_reliable_ban_ids=True)
+
+        address = Address.save_new_address({**self.DATA, "banId": "nope"})
+
+        self.assertIsNone(address.ban_id)
+
     def test_save_new_address_rejects_non_numero_type(self):
         """
         Input: BAN lookup data of type "voie".

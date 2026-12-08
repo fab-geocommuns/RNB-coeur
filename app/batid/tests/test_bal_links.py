@@ -239,7 +239,8 @@ class BALImportWithUnknownCleInterop(TestCase):
         """
         Input: the BAL test file with an unknown cle_interop, run twice with the
         same bulk launch uuid (the second run is a Celery replay).
-        Expected: a single import row counts 0 links and 1 refusal after both runs.
+        Expected: a single import row counts 0 links and 1 refusal after both runs;
+        the BAN is queried once per run for the unknown key.
         """
 
         source_mock.return_value = helpers.copy_fixture(
@@ -276,7 +277,7 @@ class BALImportWithUnknownCleInterop(TestCase):
         bulk_launch_uuid = uuid.uuid4()
         create_dpt_bal_rnb_links({"dpt": "01"}, bulk_launch_uuid)
 
-        # self.assertEqual(ban_lookup_mock.call_count, 1)
+        self.assertEqual(ban_lookup_mock.call_count, 1)
 
         report = BuildingImport.objects.get(bulk_launch_uuid=bulk_launch_uuid)
         self.assertEqual(report.import_source, "bal")
@@ -293,6 +294,8 @@ class BALImportWithUnknownCleInterop(TestCase):
         report = BuildingImport.objects.get(bulk_launch_uuid=bulk_launch_uuid)
         self.assertEqual(report.building_updated_count, 0)
         self.assertEqual(report.building_refused_count, 1)
+        # The replay looks the unknown key up again
+        self.assertEqual(ban_lookup_mock.call_count, 2)
 
 
 class BALTaskWithBANDown(TestCase):
