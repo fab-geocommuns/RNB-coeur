@@ -106,6 +106,24 @@ class FetchOrCreateAddressLocalTest(TestCase):
         self.assertEqual(Address.objects.count(), 1)
         get_mock.assert_not_called()
 
+    def test_cle_interop_exact_key_among_case_variants(self, get_mock):
+        """
+        Input: two local addresses hold "75107_8909_00002_B" (the oldest) and
+        "75107_8909_00002_b"; called with each key.
+        Expected: the address holding the exact key is returned each time, no
+        BAN query.
+        """
+        upper = create_address("75107_8909_00002_B")
+        lower = create_address("75107_8909_00002_b")
+
+        self.assertEqual(
+            Address.fetch_or_create_from_cle_interop("75107_8909_00002_b"), lower
+        )
+        self.assertEqual(
+            Address.fetch_or_create_from_cle_interop("75107_8909_00002_B"), upper
+        )
+        get_mock.assert_not_called()
+
     def test_cle_interop_held_with_ban_id(self, get_mock):
         """
         Input: key "75107_8909_00002_b", held by a local address with a BAN ID.
@@ -393,13 +411,14 @@ class FetchOrCreateAddressFromBanTest(TestCase):
     def test_ban_id_attached_to_address_holding_its_key(self, get_mock):
         """
         Input: BAN_ID unknown locally; a local address holds the key
-        "75107_8909_00002_B" without BAN ID; the BAN gives BAN_ID the key
-        "75107_8909_00002_b" (reliable city). Called twice.
+        "75107_8909_00002_B" without BAN ID, at the point of the BAN address;
+        the BAN gives BAN_ID the key "75107_8909_00002_b" (reliable city).
+        Called twice.
         Expected: the local address is returned with BAN_ID now stored, nothing
         is created; the second call finds it locally, without BAN query.
         """
         key = "75107_8909_00002_b"
-        address = create_address(key.upper())
+        address = create_address(key.upper(), point=Point(2.3106, 48.8526, srid=4326))
         get_mock.side_effect = fake_ban(
             {
                 f"{ADDRESS_URL}{BAN_ID}": (200, address_data(BAN_ID, key)),
@@ -417,6 +436,60 @@ class FetchOrCreateAddressFromBanTest(TestCase):
         get_mock.reset_mock()
         self.assertEqual(Address.fetch_or_create_from_ban_id(BAN_ID), address)
         get_mock.assert_not_called()
+
+    def test_ban_id_not_attached_to_far_address_holding_its_key(self, get_mock):
+        """
+        Input: BAN_ID unknown locally; a local address holds the key
+        "75107_8909_00002_b" without BAN ID, about 1 km away from the BAN
+        address and without its fields; the BAN gives BAN_ID this key (reliable
+        city).
+        Expected: the local address is returned without BAN ID, as the BAN
+        import leaves it; nothing is created.
+        """
+        key = "75107_8909_00002_b"
+        address = create_address(key, point=Point(2.3106, 48.8616, srid=4326))
+        get_mock.side_effect = fake_ban(
+            {
+                f"{ADDRESS_URL}{BAN_ID}": (200, address_data(BAN_ID, key)),
+                f"{LOOKUP_URL}{key}": (200, lookup_data(key, BAN_ID)),
+            }
+        )
+
+        result = Address.fetch_or_create_from_ban_id(BAN_ID)
+
+        self.assertEqual(result, address)
+        address.refresh_from_db()
+        self.assertIsNone(address.ban_id)
+        self.assertEqual(Address.objects.count(), 1)
+
+    def test_ban_id_key_held_in_several_cases(self, get_mock):
+        """
+        Input: BAN_ID unknown locally; two local addresses hold
+        "75107_8909_00002_B" (the oldest) and "75107_8909_00002_b", without BAN
+        ID, at the point of the BAN address; the BAN gives BAN_ID the key
+        "75107_8909_00002_b" (reliable city).
+        Expected: the address holding the exact key is returned; neither gets
+        BAN_ID (the BAN import leaves such a collision too); nothing is created.
+        """
+        key = "75107_8909_00002_b"
+        ban_point = Point(2.3106, 48.8526, srid=4326)
+        upper = create_address(key.upper(), point=ban_point)
+        lower = create_address(key, point=ban_point)
+        get_mock.side_effect = fake_ban(
+            {
+                f"{ADDRESS_URL}{BAN_ID}": (200, address_data(BAN_ID, key)),
+                f"{LOOKUP_URL}{key}": (200, lookup_data(key, BAN_ID)),
+            }
+        )
+
+        result = Address.fetch_or_create_from_ban_id(BAN_ID)
+
+        self.assertEqual(result, lower)
+        upper.refresh_from_db()
+        lower.refresh_from_db()
+        self.assertIsNone(upper.ban_id)
+        self.assertIsNone(lower.ban_id)
+        self.assertEqual(Address.objects.count(), 2)
 
     def test_key_held_with_vanished_ban_id(self, get_mock):
         """
