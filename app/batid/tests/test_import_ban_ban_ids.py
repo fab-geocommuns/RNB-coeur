@@ -784,9 +784,7 @@ class PendingComparisonTest(ImportBanIdsTestCase):
     """A successful comparison of #1099 not applied yet by
     update_addresses_from_ban_comparison."""
 
-    def _address_with_comparison(
-        self, key: str, ban_id=None, flag=COMPARISON_SUCCESS
-    ):
+    def _address_with_comparison(self, key: str, ban_id=None, flag=COMPARISON_SUCCESS):
         address = self._address(key, ban_id)
         address.ban_update_flag = flag
         address.ban_update_details = {
