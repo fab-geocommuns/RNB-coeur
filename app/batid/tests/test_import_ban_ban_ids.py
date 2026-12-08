@@ -7,6 +7,11 @@ import batid.tests.helpers as helpers
 from batid.exceptions import BanFileDuplicateBanIdError, BanFileTruncatedError
 from batid.models import Address, Building, City
 from batid.services.imports.import_ban import BAN_ROW_FIELDS, import_ban_addresses
+from batid.services.imports.update_addresses_ban import (
+    COMPARISON_FAILURE,
+    COMPARISON_SUCCESS,
+    update_addresses_from_ban_comparison,
+)
 from batid.services.tchap import TchapLevel
 from batid.tasks import import_ban
 from django.contrib.gis.geos import Point
@@ -105,15 +110,18 @@ class ImportBanIdsTestCase(TestCase):
         self.tmp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp_dir.cleanup)
 
-    def _import(self, rows: list, dpt: str = "04", batch_size: int = 100) -> dict:
-        """Write the rows as a BAN file and import it."""
-        path = os.path.join(self.tmp_dir.name, "ban.csv")
+    def _write_ban_file(self, path: str, rows: list) -> None:
         with open(path, "w", newline="") as f:
             writer = csv.DictWriter(
                 f, fieldnames=BAN_FILE_HEADER, delimiter=";", restval=""
             )
             writer.writeheader()
             writer.writerows(rows)
+
+    def _import(self, rows: list, dpt: str = "04", batch_size: int = 100) -> dict:
+        """Write the rows as a BAN file and import it."""
+        path = os.path.join(self.tmp_dir.name, "ban.csv")
+        self._write_ban_file(path, rows)
 
         with patch("batid.services.imports.import_ban.Source.find", return_value=path):
             return import_ban_addresses({"dpt": dpt}, batch_size=batch_size)
@@ -744,6 +752,131 @@ class FileChecksTest(ImportBanIdsTestCase):
         self.assertCounters(result, created_without_ban_id=1, keys_missing_from_file=1)
         self.assertEqual(timeouts, [(True, "1h"), (False, "1h")])
         self.assertEqual(session_timeout(), "12345ms")
+
+    def test_file_replaced_after_the_checks_is_not_read(self):
+        """
+        Input: a file of one row (key a, BAN ID 1), replaced on disk by a file of
+        another row (key b, BAN ID 2) between the checks and the import, as a
+        download of the same department running meanwhile would do.
+        Expected: the import reads the checked version: only the address a is
+        created, with BAN ID 1.
+        """
+        path = os.path.join(self.tmp_dir.name, "ban.csv")
+        replacement = os.path.join(self.tmp_dir.name, "replacement.csv")
+        self._write_ban_file(replacement, [ban_row("04001_b_00001", BAN_ID_2)])
+
+        def replace_file(dpt, rows_count):
+            os.replace(replacement, path)
+
+        with patch(
+            "batid.services.imports.import_ban._check_file_not_truncated",
+            side_effect=replace_file,
+        ):
+            result = self._import([ban_row("04001_a_00001", BAN_ID_1)])
+
+        self.assertCounters(result, created_with_ban_id=1)
+        address = Address.objects.get()
+        self.assertEqual(address.cle_interop, "04001_a_00001")
+        self.assertEqual(str(address.ban_id), BAN_ID_1)
+
+
+class PendingComparisonTest(ImportBanIdsTestCase):
+    """A successful comparison of #1099 not applied yet by
+    update_addresses_from_ban_comparison."""
+
+    def _address_with_comparison(
+        self, key: str, ban_id=None, flag=COMPARISON_SUCCESS
+    ):
+        address = self._address(key, ban_id)
+        address.ban_update_flag = flag
+        address.ban_update_details = {
+            "cle_interop": key,
+            "ban_id": ban_id,
+            "street_number": "1",
+            "street_rep": None,
+            "street": "Impasse de la Treille",
+            "city_zipcode": "04510",
+            "city_name": "Aiglun",
+            "city_insee_code": RELIABLE_INSEE,
+            "lon": LON,
+            "lat": LAT,
+        }
+        address.save()
+        return address
+
+    def test_superseded_when_key_renamed(self):
+        """
+        Input: an address (key old, BAN ID 1) with a pending successful
+        comparison holding key old; a file (new, BAN ID 1), (old, no BAN ID).
+        Expected: the address is renamed new and marked ban_update_done, its
+        comparison flag and details are kept; an address is created with key
+        old; update_addresses_from_ban_comparison then updates nothing and the
+        renamed address keeps key new.
+        """
+        address = self._address_with_comparison("04001_old_00001", BAN_ID_1)
+
+        result = self._import(
+            [ban_row("04001_new_00001", BAN_ID_1), ban_row("04001_old_00001")]
+        )
+
+        self.assertCounters(result, key_renamed=1, created_without_ban_id=1)
+        address.refresh_from_db()
+        self.assertEqual(address.cle_interop, "04001_new_00001")
+        self.assertIs(address.ban_update_done, True)
+        self.assertEqual(address.ban_update_flag, COMPARISON_SUCCESS)
+        self.assertEqual(address.ban_update_details["cle_interop"], "04001_old_00001")
+        self.assertTrue(Address.objects.filter(cle_interop="04001_old_00001").exists())
+
+        self.assertEqual(update_addresses_from_ban_comparison(), {"updated": 0})
+        address.refresh_from_db()
+        self.assertEqual(address.cle_interop, "04001_new_00001")
+
+    def test_superseded_when_found_by_ban_id_and_unchanged(self):
+        """
+        Input: an address found by its BAN ID, already aligned on the row, with a
+        pending successful comparison.
+        Expected: unchanged is 1 and the address is marked ban_update_done.
+        """
+        address = self._address_with_comparison("04001_a_00001", BAN_ID_1)
+
+        result = self._import([ban_row("04001_a_00001", BAN_ID_1)])
+
+        self.assertCounters(result, unchanged=1)
+        address.refresh_from_db()
+        self.assertIs(address.ban_update_done, True)
+
+    def test_kept_when_not_aligned_by_rule_a(self):
+        """
+        Input: three addresses with a pending comparison: one found by its BAN ID
+        with a failed comparison, one found by its key (rule B, BAN ID set), one
+        whose BAN ID row is ambiguous (row key held by another address).
+        Expected: none is marked ban_update_done.
+        """
+        failed = self._address_with_comparison(
+            "04001_a_00001", BAN_ID_1, flag=COMPARISON_FAILURE
+        )
+        by_key = self._address_with_comparison("04001_b_00001")
+        ambiguous = self._address_with_comparison("04001_c_00001", BAN_ID_3)
+        self._address("04001_d_00001")
+
+        result = self._import(
+            [
+                ban_row("04001_a_00001", BAN_ID_1),
+                ban_row("04001_b_00001", BAN_ID_2),
+                ban_row("04001_d_00001", BAN_ID_3),
+            ]
+        )
+
+        self.assertCounters(
+            result,
+            unchanged=1,
+            ban_id_set=1,
+            ambiguous=1,
+            keys_missing_from_file=1,
+        )
+        for address in [failed, by_key, ambiguous]:
+            address.refresh_from_db()
+            self.assertIsNone(address.ban_update_done)
 
 
 class WriteTest(ImportBanIdsTestCase):
