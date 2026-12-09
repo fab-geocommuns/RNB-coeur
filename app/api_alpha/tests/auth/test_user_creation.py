@@ -1,3 +1,5 @@
+import base64
+import json
 import re
 import time
 from unittest import mock
@@ -296,6 +298,23 @@ class UserCreation(APITestCase):
                 captcha_solution=solved_captcha(expires_in_seconds=-1)
             )
         )
+
+    def test_when_captcha_parameter_is_a_float(self):
+        """Captcha on, a genuine payload whose cost or key length is sent as a
+        float (1.0 for 1): 400, never a 500, no user. The signature still
+        matches, the key derivation would raise."""
+        for parameter in ["cost", "keyLength"]:
+            with self.subTest(parameter=parameter):
+                payload = json.loads(base64.b64decode(solved_captcha()))
+                parameters = payload["challenge"]["parameters"]
+                parameters[parameter] = float(parameters[parameter])
+                self._assert_captcha_refused(
+                    self._post_with_captcha(
+                        captcha_solution=base64.b64encode(
+                            json.dumps(payload).encode()
+                        ).decode()
+                    )
+                )
 
     def test_same_captcha_is_accepted_until_it_expires(self):
         """Captcha on, the same valid payload posted for two different accounts:
