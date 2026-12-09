@@ -94,6 +94,10 @@ Cet endpoint permet de savoir ce qu'est devenu un identifiant RNB que vous conna
 
 `event_type`, `updated_at`, `event_origin` et `author` décrivent le dernier événement subi par l'identifiant interrogé.
 
+`lineage_events` décrit la filiation de l'identifiant : la liste des fusions, scissions et annulations dont sont issus ses ancêtres et ses descendants, bâtiments inactifs intermédiaires inclus, triée par date. Chaque événement indique les identifiants qu'il a désactivés (`from`) et ceux qu'il a rendus actifs (`to`), son origine (`event_origin`) et son auteur (`author`). Une annulation inverse l'événement annulé : ses `from` et `to` sont ceux de cet événement, échangés. La liste est vide si l'identifiant n'a jamais pris part à une fusion ou une scission.
+
+Pour quelques fusions anciennes dont l'historique est incomplet, `to` est vide et la filiation s'arrête à cet événement.
+
 NB : l'URL se termine nécessairement par un slash (/).
 """),
                 "operationId": "getBuildingAboutId",
@@ -163,6 +167,80 @@ NB : l'URL se termine nécessairement par un slash (/).
                                             "description": "Identifiants RNB actifs au bout de la filiation de l'identifiant interrogé. Vide si l'identifiant est actif ou si aucun descendant actif n'a été retrouvé.",
                                             "items": {
                                                 "$ref": "#/components/schemas/RNBID"
+                                            },
+                                        },
+                                        "lineage_events": {
+                                            "type": "array",
+                                            "description": "Fusions, scissions et annulations dont sont issus les ancêtres et les descendants de l'identifiant interrogé, triées par date. Des événements faits ensemble, dans une même opération, ont la même date.",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "event_id": {
+                                                        "type": "string",
+                                                        "format": "uuid",
+                                                        "description": "Identifiant de l'événement.",
+                                                    },
+                                                    "event_type": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "merge",
+                                                            "split",
+                                                            "revert_merge",
+                                                            "revert_split",
+                                                        ],
+                                                        "description": "Type de l'événement.",
+                                                        "example": "merge",
+                                                    },
+                                                    "date": {
+                                                        "type": "string",
+                                                        "format": "date-time",
+                                                        "description": "Date de l'événement.",
+                                                        "example": "2026-12-31T00:00:00Z",
+                                                    },
+                                                    "from": {
+                                                        "type": "array",
+                                                        "description": "Identifiants RNB désactivés par l'événement.",
+                                                        "items": {
+                                                            "$ref": "#/components/schemas/RNBID"
+                                                        },
+                                                    },
+                                                    "to": {
+                                                        "type": "array",
+                                                        "description": "Identifiants RNB rendus actifs par l'événement : créés par une fusion ou une scission, réactivés par une annulation. Vide pour quelques fusions anciennes dont l'historique est incomplet.",
+                                                        "items": {
+                                                            "$ref": "#/components/schemas/RNBID"
+                                                        },
+                                                    },
+                                                    "event_origin": {
+                                                        "type": "object",
+                                                        "description": "Origine de l'événement, au même format que `event_origin` ci-dessus.",
+                                                        "properties": {
+                                                            "type": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null",
+                                                                ],
+                                                                "example": "contribution",
+                                                            },
+                                                            "id": {
+                                                                "type": [
+                                                                    "integer",
+                                                                    "null",
+                                                                ],
+                                                                "example": 1234,
+                                                            },
+                                                        },
+                                                    },
+                                                    "author": {
+                                                        "anyOf": [
+                                                            {
+                                                                "$ref": "#/components/schemas/PublicUser"
+                                                            },
+                                                            {"type": "null"},
+                                                        ],
+                                                        "description": "Auteur de l'événement, s'il est connu.",
+                                                    },
+                                                },
                                             },
                                         },
                                     },
