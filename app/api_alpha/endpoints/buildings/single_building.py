@@ -11,6 +11,7 @@ from api_alpha.serializers.serializers import (
 )
 from api_alpha.utils.logging_mixin import RNBLoggingMixin
 from api_alpha.utils.rnb_doc import (
+    ALL_STATUS_MD,
     EDITION_AUTH_RESPONSES,
     get_shape_rules,
     get_status_list,
@@ -39,8 +40,10 @@ from rest_framework.views import APIView
 class SingleBuildingHistory(RNBLoggingMixin, APIView):
     def get(self, request, rnb_id):
 
+        rnb_id = clean_rnb_id(rnb_id)
+
         # check the building exists
-        get_object_or_404(Building, rnb_id=clean_rnb_id(rnb_id))
+        get_object_or_404(Building, rnb_id=rnb_id)
 
         rows = get_bdg_history(rnb_id=rnb_id)
 
@@ -90,6 +93,10 @@ Cet endpoint permet de savoir ce qu'est devenu un identifiant RNB que vous conna
 * Si l'identifiant a été désactivé, ou si aucun descendant actif n'a été retrouvé, `last_active_children` est vide.
 
 `event_type`, `updated_at`, `event_origin` et `author` décrivent le dernier événement subi par l'identifiant interrogé.
+
+`lineage_events` décrit la filiation de l'identifiant : la liste des fusions, scissions et annulations dont sont issus ses ancêtres et ses descendants, bâtiments inactifs intermédiaires inclus, triée par date. Chaque événement indique les identifiants qu'il a désactivés (`from`) et ceux qu'il a rendus actifs (`to`), son origine (`event_origin`) et son auteur (`author`). Une annulation inverse l'événement annulé : ses `from` et `to` sont ceux de cet événement, échangés. La liste est vide si l'identifiant n'a jamais pris part à une fusion ou une scission.
+
+Pour quelques fusions anciennes dont l'historique est incomplet, `to` est vide et la filiation s'arrête à cet événement.
 
 NB : l'URL se termine nécessairement par un slash (/).
 """),
@@ -182,6 +189,80 @@ NB : l'URL se termine nécessairement par un slash (/).
                                                 "$ref": "#/components/schemas/RNBID"
                                             },
                                         },
+                                        "lineage_events": {
+                                            "type": "array",
+                                            "description": "Fusions, scissions et annulations dont sont issus les ancêtres et les descendants de l'identifiant interrogé, triées par date. Des événements faits ensemble, dans une même opération, ont la même date.",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "event_id": {
+                                                        "type": "string",
+                                                        "format": "uuid",
+                                                        "description": "Identifiant de l'événement.",
+                                                    },
+                                                    "event_type": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "merge",
+                                                            "split",
+                                                            "revert_merge",
+                                                            "revert_split",
+                                                        ],
+                                                        "description": "Type de l'événement.",
+                                                        "example": "merge",
+                                                    },
+                                                    "date": {
+                                                        "type": "string",
+                                                        "format": "date-time",
+                                                        "description": "Date de l'événement.",
+                                                        "example": "2026-12-31T00:00:00Z",
+                                                    },
+                                                    "from": {
+                                                        "type": "array",
+                                                        "description": "Identifiants RNB désactivés par l'événement.",
+                                                        "items": {
+                                                            "$ref": "#/components/schemas/RNBID"
+                                                        },
+                                                    },
+                                                    "to": {
+                                                        "type": "array",
+                                                        "description": "Identifiants RNB rendus actifs par l'événement : créés par une fusion ou une scission, réactivés par une annulation. Vide pour quelques fusions anciennes dont l'historique est incomplet.",
+                                                        "items": {
+                                                            "$ref": "#/components/schemas/RNBID"
+                                                        },
+                                                    },
+                                                    "event_origin": {
+                                                        "type": "object",
+                                                        "description": "Origine de l'événement, au même format que `event_origin` ci-dessus.",
+                                                        "properties": {
+                                                            "type": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null",
+                                                                ],
+                                                                "example": "contribution",
+                                                            },
+                                                            "id": {
+                                                                "type": [
+                                                                    "integer",
+                                                                    "null",
+                                                                ],
+                                                                "example": 1234,
+                                                            },
+                                                        },
+                                                    },
+                                                    "author": {
+                                                        "anyOf": [
+                                                            {
+                                                                "$ref": "#/components/schemas/PublicUser"
+                                                            },
+                                                            {"type": "null"},
+                                                        ],
+                                                        "description": "Auteur de l'événement, s'il est connu.",
+                                                    },
+                                                },
+                                            },
+                                        },
                                     },
                                 },
                             }
@@ -209,7 +290,7 @@ class SingleBuilding(RNBLoggingMixin, APIView):
         {
             "get": {
                 "summary": "Consultation d'un bâtiment",
-                "description": "Cet endpoint permet de récupérer l'ensemble des attributs d'un bâtiment à partir de son identifiant RNB. NB : l'URL se termine nécessairement par un slash (/).",
+                "description": f"Cet endpoint permet de récupérer l'ensemble des attributs d'un bâtiment à partir de son identifiant RNB. Il renvoie les bâtiments de statut {ALL_STATUS_MD}, qu'ils soient actifs ou désactivés (`is_active` à `false`), alors que la liste des bâtiments n'affiche jamais les désactivés et, par défaut, que les statuts `constructed` et `notUsable`. NB : l'URL se termine nécessairement par un slash (/).",
                 "operationId": "getBuilding",
                 "parameters": [
                     {
@@ -241,16 +322,44 @@ class SingleBuilding(RNBLoggingMixin, APIView):
                     "200": {
                         "description": "Détails du bâtiment",
                         "content": {
+                            # Both formats are sent as application/json: "required"
+                            # tells them apart in the oneOf
                             "application/json": {
                                 "schema": {
-                                    "allOf": [
-                                        {"$ref": "#/components/schemas/Building"},
-                                        {"$ref": "#/components/schemas/BuildingWPlots"},
+                                    "oneOf": [
+                                        {
+                                            "title": "Building (format=json)",
+                                            "description": "Réponse par défaut, ou avec le paramètre `format=json`",
+                                            "required": ["rnb_id"],
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/Building"
+                                                },
+                                                {
+                                                    "$ref": "#/components/schemas/BuildingWPlots"
+                                                },
+                                            ],
+                                        },
+                                        {
+                                            "title": "BuildingFeature (format=geojson)",
+                                            "description": "Réponse avec le paramètre `format=geojson`",
+                                            "required": ["type", "geometry"],
+                                            # allOf rather than a $ref with siblings,
+                                            # which tools following OpenAPI 3.0 ignore
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/BuildingGeoJSON"
+                                                }
+                                            ],
+                                        },
                                     ]
                                 }
-                            }
+                            },
                         },
-                    }
+                    },
+                    "404": {
+                        "description": f"Aucun bâtiment de statut {ALL_STATUS_MD} ne correspond à cet identifiant RNB."
+                    },
                 },
             }
         },
