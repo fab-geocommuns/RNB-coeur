@@ -41,4 +41,9 @@ def is_captcha_valid(solution: object) -> bool:
     # A JSON body can carry any type: altcha only handles a base64 string.
     if not isinstance(solution, str):
         return False
-    return altcha.verify_solution(solution, hmac_secret=secret).verified
+    try:
+        return altcha.verify_solution(solution, hmac_secret=secret).verified
+    except TypeError:
+        # A float sent for an integer parameter (5000.0 for 5000) keeps the
+        # signature valid but breaks the key derivation.
+        return False
