@@ -31,6 +31,11 @@ class BANCleInteropConflict(Exception):
     this key (whatever its case) has another BAN ID"""
 
 
+class BalAddressConflict(Exception):
+    """The address of a BAL row matches no single local address: its key is held
+    by several local addresses which can not be told apart"""
+
+
 class BanFileDuplicateBanIdError(Exception):
     """The BAN file of a department holds the same reliable BAN ID on several rows"""
 
