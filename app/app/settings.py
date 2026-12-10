@@ -24,8 +24,8 @@ from app.schedule import get_celery_beat_schedule
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WRITABLE_DATA_DIR = os.path.join(BASE_DIR, "data")
 
-PRIVATE_CAPTCHA_API_KEY = os.environ.get("PRIVATE_CAPTCHA_API_KEY")
-PRIVATE_CAPTCHA_SITEKEY = os.environ.get("PRIVATE_CAPTCHA_SITEKEY")
+GEOCAPTCHA_APP_ID = os.environ.get("GEOCAPTCHA_APP_ID")
+GEOCAPTCHA_API_KEY = os.environ.get("GEOCAPTCHA_API_KEY")
 ENABLE_CAPTCHA = os.environ.get("ENABLE_CAPTCHA", default="false").lower() == "true"
 
 RNB_TEAM_ORG_NAME = "Équipe RNB"

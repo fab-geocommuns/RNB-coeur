@@ -35,7 +35,6 @@ openapi-spec-validator = "^0.9.0"
 orjson = "^3.13.0"
 django-jsoneditor = "^0.2.4"
 django-taggit = "^7.0.0"
-private-captcha = "^0.0.6"
 rapidfuzz = "^3.14.6"
 authlib = "~1.9"
 django-otp = {version = "~1.7.5", extras = ["segno"]}
