@@ -471,8 +471,11 @@ class Address(models.Model):
         active at the BAN. Same criterion as the BAN import (rule B), the BAN
         file being replaced by the BAN API.
 
-        The BAN is queried only if the address is close.
+        The BAN is queried only if the address is close. An address without
+        BAN ID has no BAN ID to renew.
         """
+        if address.ban_id is None:
+            return False
         if not Address._close_to_ban_address(address, data):
             return False
         return Address._fetch_active_ban_address(address.ban_id) is None
