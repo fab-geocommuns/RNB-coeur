@@ -65,7 +65,7 @@ from batid.models import (
     DiffusionDatabase,
     Organization,
 )
-from batid.services.ban_address import BanAddressMatch, resolve_ban_address
+from batid.services.ban_address import BanAddressMatch, resolve_local_ban_address
 from batid.services.closest_bdg import get_closest_from_point
 from batid.services.email import build_reset_password_email
 from batid.services.geocoders import BanGeocoder
@@ -356,7 +356,7 @@ class BuildingAddressView(RNBLoggingMixin, APIView):
 
                 # q and ban_id are exclusive: ban_id now holds the geocoded one
                 ban_id = best_result["ban_id"]
-                addresses_match = resolve_ban_address(cle_interop_ban, ban_id)
+                addresses_match = resolve_local_ban_address(cle_interop_ban, ban_id)
             elif ban_id:
                 addresses_match = BanAddressMatch(
                     addresses=Address.objects.filter(ban_id=ban_id),

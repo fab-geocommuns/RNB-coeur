@@ -5,6 +5,11 @@ class BANUnknownCleInterop(Exception):
     """this "clé d'interopérabilité" is not found in the BAN"""
 
 
+class BANUnknownBanId(Exception):
+    """this BAN ID is not found in the BAN, is inactive or has no "clé
+    d'interopérabilité" """
+
+
 class BANAPIDown(Exception):
     """looks like the BAN API is down"""
 
@@ -19,6 +24,11 @@ class BANBadRequest(Exception):
 
 class BANBadResultType(Exception):
     """BAN result has not the expected type (ie 'voie' instead of 'numero')"""
+
+
+class BANCleInteropConflict(Exception):
+    """The BAN gives an interop key to an address, while a local address holding
+    this key (whatever its case) has another BAN ID"""
 
 
 class BanFileDuplicateBanIdError(Exception):

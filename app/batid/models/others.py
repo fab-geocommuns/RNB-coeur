@@ -1,8 +1,12 @@
+from uuid import UUID
+
 import requests
 from batid.exceptions import (
     BANAPIDown,
     BANBadRequest,
     BANBadResultType,
+    BANCleInteropConflict,
+    BANUnknownBanId,
     BANUnknownCleInterop,
     DatabaseInconsistency,
 )
@@ -14,6 +18,13 @@ from django.contrib.gis.geos import Point
 from django.contrib.postgres.fields import ArrayField
 from django.contrib.postgres.indexes import OpClass
 from django.db.models.functions import Upper
+
+# Lookup of an address by its interop key, in the format of save_new_address
+BAN_LOOKUP_URL = "https://plateforme.adresse.data.gouv.fr/lookup/"
+# Address by its BAN ID, in the BAN-plateforme format
+BAN_ADDRESS_URL = "https://plateforme.adresse.data.gouv.fr/api/address/"
+# Seconds before a BAN API request is given up (BANAPIDown)
+BAN_API_TIMEOUT = 30
 
 
 class BuildingAddressesInternalIdReadOnly(models.Model):
@@ -184,17 +195,123 @@ class Address(models.Model):
         ]
 
     @staticmethod
-    def add_addresses_to_db_if_needed(addresses_cle_interop: list[str]) -> None:
-        """given a list of "clés d'interopérabilité BAN", we add those addresses to our Address table if they don't exist yet."""
-        for address_id in addresses_cle_interop:
-            Address.add_address_to_db_if_needed(address_id)
+    def add_addresses_to_db_if_needed(
+        addresses_cle_interop: list[str],
+    ) -> list["Address"]:
+        """Given a list of BAN "clés d'interopérabilité", return their addresses,
+        creating from the BAN API those missing from our Address table (see
+        fetch_or_create_from_cle_interop).
+
+        The addresses are in the order of the keys. Two keys may resolve to the
+        same address (e.g. keys differing only by their case): it is returned
+        once."""
+        addresses = []
+        seen_internal_ids = set()
+        for cle_interop in addresses_cle_interop:
+            address = Address.fetch_or_create_from_cle_interop(cle_interop)
+            if address.internal_id not in seen_internal_ids:
+                seen_internal_ids.add(address.internal_id)
+                addresses.append(address)
+        return addresses
 
     @staticmethod
-    def add_address_to_db_if_needed(address_id: str) -> None:
-        if Address.objects.filter(cle_interop=address_id).exists():
-            return
-        else:
-            Address.add_new_address_from_ban_api(address_id)
+    def internal_ids_creating_if_needed(
+        addresses_cle_interop: list[str] | None,
+    ) -> list[int] | None:
+        """The internal_id of the addresses of these BAN interop keys, the missing
+        ones being created from the BAN API (see add_addresses_to_db_if_needed).
+
+        Used by the building business functions, which receive interop keys (API
+        contract) and write addresses_internal_id. None if addresses_cle_interop
+        is None."""
+        if addresses_cle_interop is None:
+            return None
+        return [
+            address.internal_id
+            for address in Address.add_addresses_to_db_if_needed(addresses_cle_interop)
+        ]
+
+    @staticmethod
+    def fetch_or_create_from_cle_interop(cle_interop: str) -> "Address":
+        """
+        Return the local address holding this interop key (whatever its case;
+        among several, the one holding the exact key, see _pick_match). If
+        there is none, the address is fetched from the BAN API by this key and
+        saved (see save_new_address).
+
+        Raises:
+        - BANUnknownCleInterop if the BAN does not know the key;
+        - BANBadRequest if the BAN API answers 400;
+        - BANAPIDown if the BAN API answers another error;
+        - the exceptions of save_new_address.
+        """
+        # Check if we know this address in our db
+        address = Address._local_address_of_key(cle_interop)
+        if address is not None:
+            return address
+
+        # The address is unknown, we fetch it from BAN API
+        data = Address._fetch_ban_address_by_cle_interop(cle_interop)
+        if data is None:
+            raise BANUnknownCleInterop
+
+        return Address.save_new_address(data)
+
+    @staticmethod
+    def local_internal_ids(
+        addresses_cle_interop: list[str] | None,
+    ) -> list[int] | None:
+        """The internal_id of the local addresses of these BAN interop keys, as
+        internal_ids_creating_if_needed returns them (same order, deduplicated),
+        without querying the BAN API. None if addresses_cle_interop is None or
+        if a key matches no local address."""
+        if addresses_cle_interop is None:
+            return None
+
+        internal_ids: list[int] = []
+        for cle_interop in addresses_cle_interop:
+            address = Address._local_address_of_key(cle_interop)
+            if address is None:
+                return None
+            if address.internal_id not in internal_ids:
+                internal_ids.append(address.internal_id)
+        return internal_ids
+
+    @staticmethod
+    def _local_address_of_key(cle_interop: str) -> "Address | None":
+        """The local address holding this interop key, whatever its case (see
+        _pick_match). None if there is none."""
+        return Address._pick_match(
+            Address.objects.filter(cle_interop__iexact=cle_interop), cle_interop
+        )
+
+    @staticmethod
+    def fetch_or_create_from_ban_id(ban_id: UUID | str) -> "Address":
+        """
+        Return the local address holding this BAN ID. If there is none, the
+        address is fetched from the BAN API by this BAN ID and saved (see
+        save_new_address).
+
+        Raises:
+        - BANBadRequest if the BAN ID is not a UUID or the BAN API answers 400;
+        - BANUnknownBanId if the BAN does not know the BAN ID, gives it as
+          inactive or without interop key;
+        - BANAPIDown if the BAN API answers another error;
+        - the exceptions of save_new_address.
+        """
+        ban_id = Address._valid_ban_id(ban_id)
+
+        # Check if we know this address in our db
+        address = Address.objects.filter(ban_id=ban_id).first()
+        if address is not None:
+            return address
+
+        # The address is unknown, we fetch it from BAN API
+        data = Address._fetch_ban_address_by_ban_id(ban_id)
+        if data is None:
+            raise BANUnknownBanId
+
+        return Address.save_new_address(data)
 
     @staticmethod
     def internal_ids_from_cle_interop(
@@ -204,10 +321,10 @@ class Address(models.Model):
         values, preserving order and length so the result mirrors
         addresses_cle_interop 1:1.
 
-        Used by the building business functions, which receive interop keys (API
-        contract) and write addresses_internal_id. A key without matching address
-        raises DatabaseInconsistency: call Address.add_addresses_to_db_if_needed()
-        first.
+        The keys are matched exactly. A key without matching address raises
+        DatabaseInconsistency. To write a building's addresses, use
+        internal_ids_creating_if_needed instead, which also matches keys in
+        another case and creates the missing addresses.
         """
         if addresses_cle_interop is None:
             return None
@@ -254,30 +371,86 @@ class Address(models.Model):
             )
 
     @staticmethod
-    def add_new_address_from_ban_api(address_id):
+    def save_new_address(data: dict) -> "Address":
+        """
+        Save an address returned by the BAN lookup API
+        (https://plateforme.adresse.data.gouv.fr/lookup/<cle_interop>) and return
+        it.
 
-        BAN_API_URL = "https://plateforme.adresse.data.gouv.fr/lookup/"
+        Its BAN ID is kept only if the BAN IDs of its city are reliable (see
+        has_city_reliable_ban_ids). Otherwise the address is saved without BAN
+        ID.
 
-        url = f"{BAN_API_URL}{address_id}"
-        r = requests.get(url)
+        No interop key (whatever its case) nor BAN ID is ever held by two
+        addresses:
+        - if a local address matches the BAN data (same rules as
+          resolve_local_ban_address, with the kept BAN ID), it is returned and
+          nothing is created. It may hold the key in another case, or another
+          key if it holds the BAN ID. Among several, the one holding the exact
+          key is returned (see _pick_match). Matched by its key, it gets the
+          kept BAN ID as the BAN import does (rule B): only if it is the single
+          address holding the key and is close to the BAN address (see
+          matches_ban_row);
+        - if the key is held by a single local address with another BAN ID,
+          the BAN may have renewed its BAN ID. As the BAN import does (rule
+          B), it is returned with the kept BAN ID replacing its own if it is
+          close to the BAN address (see matches_ban_row) and its own BAN ID is
+          no longer active at the BAN;
+        - otherwise, if the key is held by a local address with another BAN
+          ID (the BAN has given the key to another address),
+          BANCleInteropConflict is raised. The BAN import settles it.
 
-        if r.status_code == 200:
-            data = r.json()
-            Address.save_new_address(data)
-        elif r.status_code == 404:
-            raise BANUnknownCleInterop
-        elif r.status_code == 400:
-            raise BANBadRequest
-        else:
-            raise BANAPIDown
+        Raises BANBadResultType if the BAN result is not an address ("numero").
+        """
+        from batid.services.ban_address import resolve_local_ban_address
+        from batid.services.imports.import_ban import has_city_reliable_ban_ids
 
-    @staticmethod
-    def save_new_address(data: dict):
         if data["type"] != "numero":
             raise BANBadResultType
 
-        Address.objects.create(
-            cle_interop=data["cleInterop"],
+        cle_interop = data["cleInterop"]
+        city_insee_code = data["commune"]["code"]
+
+        ban_id = None
+        if data.get("banId") and has_city_reliable_ban_ids(city_insee_code):
+            try:
+                ban_id = Address._valid_ban_id(data["banId"])
+            except BANBadRequest:
+                ban_id = None
+
+        # A local address matching this data is returned. Found by its key while
+        # the BAN gives a reliable BAN ID, it has no BAN ID yet: it gets this one
+        # if nothing makes the match doubtful
+        match = resolve_local_ban_address(cle_interop, ban_id)
+        existing = Address._pick_match(match.addresses, cle_interop)
+        if existing is not None:
+            if (
+                ban_id is not None
+                and match.found_with == "cle_interop"
+                and match.addresses.count() == 1
+                and Address._close_to_ban_address(existing, data)
+            ):
+                existing.ban_id = ban_id
+                existing.save(update_fields=["ban_id", "updated_at"])
+            return existing
+
+        # With a BAN ID, resolve_local_ban_address skips the addresses holding
+        # this key with another BAN ID: either the BAN has renewed the BAN ID
+        # of the address, or the key has been reassigned, a conflict
+        if ban_id is not None:
+            holders = list(Address.objects.filter(cle_interop__iexact=cle_interop)[:2])
+            if len(holders) == 1 and Address._ban_id_renewed(holders[0], data):
+                holder = holders[0]
+                holder.ban_id = ban_id
+                holder.save(update_fields=["ban_id", "updated_at"])
+                return holder
+            if holders:
+                raise BANCleInteropConflict(
+                    f"L'adresse {cle_interop} (BAN ID {ban_id}) a la clé d'une autre adresse"
+                )
+
+        return Address.objects.create(
+            cle_interop=cle_interop,
             source="ban",
             point=Point(data["lon"], data["lat"], srid=4326),
             street_number=data["numero"],
@@ -285,11 +458,135 @@ class Address(models.Model):
             street=data["voie"]["nomVoie"],
             city_name=data["commune"]["nom"],
             city_zipcode=data["codePostal"],
-            city_insee_code=data["commune"]["code"],
-            # We don't import ban_id for now since it creates duplicates and should be treated globally
-            # ban_id=data.get("banId"),
-            ban_id=None,
+            city_insee_code=city_insee_code,
+            ban_id=ban_id,
         )
+
+    @staticmethod
+    def _ban_id_renewed(address: "Address", data: dict) -> bool:
+        """
+        Whether the BAN has renewed the BAN ID of a local address holding the
+        key of a BAN lookup result with another BAN ID: the address is close
+        to the BAN one (see matches_ban_row) and its BAN ID is no longer
+        active at the BAN. Same criterion as the BAN import (rule B), the BAN
+        file being replaced by the BAN API.
+
+        The BAN is queried only if the address is close. An address without
+        a BAN ID has none to renew.
+        """
+        if address.ban_id is None:
+            return False
+        if not Address._close_to_ban_address(address, data):
+            return False
+        return Address._fetch_active_ban_address(address.ban_id) is None
+
+    @staticmethod
+    def _close_to_ban_address(address: "Address", data: dict) -> bool:
+        """Whether a local address is close to a BAN lookup result, with the
+        criterion of the BAN import (see matches_ban_row)."""
+        # Imported here: update_addresses_ban imports batid.models
+        from batid.services.imports.update_addresses_ban import matches_ban_row
+
+        return matches_ban_row(address, Address._lookup_as_ban_row(data))
+
+    @staticmethod
+    def _pick_match(addresses, cle_interop: str) -> "Address | None":
+        """One address among addresses matching an interop key: the one
+        holding the exact key if any, else the oldest one. None if there is
+        none."""
+        candidates = list(addresses.order_by("internal_id"))
+        for address in candidates:
+            if address.cle_interop == cle_interop:
+                return address
+        return candidates[0] if candidates else None
+
+    @staticmethod
+    def _lookup_as_ban_row(data: dict) -> dict:
+        """A BAN lookup result in the format of a BAN file row, as read by
+        matches_ban_row."""
+        return {
+            "numero": str(data.get("numero") or ""),
+            "rep": data.get("suffixe") or "",
+            "nom_voie": (data.get("voie") or {}).get("nomVoie") or "",
+            "code_postal": data.get("codePostal") or "",
+            "code_insee": data["commune"]["code"] or "",
+            "nom_commune": data["commune"].get("nom") or "",
+            "lon": str(data["lon"]) if data.get("lon") is not None else "",
+            "lat": str(data["lat"]) if data.get("lat") is not None else "",
+        }
+
+    @staticmethod
+    def _valid_ban_id(ban_id: UUID | str) -> UUID:
+        """The BAN ID as a UUID. Raises BANBadRequest if it is not one."""
+        try:
+            return UUID(str(ban_id))
+        except ValueError:
+            raise BANBadRequest(f"BAN ID invalide : {ban_id}")
+
+    @staticmethod
+    def _ban_api_get(url: str) -> requests.Response:
+        """GET a BAN API URL. Raises BANAPIDown if the BAN cannot be reached or
+        does not answer within BAN_API_TIMEOUT."""
+        try:
+            return requests.get(url, timeout=BAN_API_TIMEOUT)
+        except (requests.ConnectionError, requests.Timeout):
+            raise BANAPIDown
+
+    @staticmethod
+    def _fetch_ban_address_by_cle_interop(cle_interop: str) -> dict | None:
+        """The BAN lookup of an interop key (case-sensitive), None if the BAN
+        does not know it."""
+        r = Address._ban_api_get(f"{BAN_LOOKUP_URL}{cle_interop}")
+
+        if r.status_code == 200:
+            return r.json()
+        elif r.status_code == 404:
+            return None
+        elif r.status_code == 400:
+            raise BANBadRequest
+        else:
+            raise BANAPIDown
+
+    @staticmethod
+    def _fetch_active_ban_address(ban_id: UUID) -> dict | None:
+        """The BAN address API answer for a BAN ID, None if the BAN does not
+        know it or gives it as inactive."""
+        r = Address._ban_api_get(f"{BAN_ADDRESS_URL}{ban_id}")
+
+        if r.status_code == 404:
+            return None
+        if r.status_code != 200:
+            raise BANAPIDown
+
+        ban_address = r.json().get("response") or {}
+        if not ban_address.get("isActive"):
+            return None
+        return ban_address
+
+    @staticmethod
+    def _fetch_ban_address_by_ban_id(ban_id: UUID) -> dict | None:
+        """
+        The BAN lookup of an address BAN ID, None if the BAN does not know it.
+
+        The lookup API does not accept BAN IDs: the BAN ID is first resolved to
+        its interop key by the BAN address API, then the key is looked up. None
+        if the BAN ID is unknown or inactive, has no interop key, or if the
+        lookup of its key returns another BAN ID.
+        """
+        ban_address = Address._fetch_active_ban_address(ban_id)
+        if ban_address is None:
+            return None
+
+        cle_interop = ((ban_address.get("meta") or {}).get("bal") or {}).get(
+            "cleInterop"
+        )
+        if not cle_interop:
+            return None
+
+        data = Address._fetch_ban_address_by_cle_interop(cle_interop)
+        if data is None or str(data.get("banId") or "").lower() != str(ban_id):
+            return None
+        return data
 
 
 class Organization(models.Model):
