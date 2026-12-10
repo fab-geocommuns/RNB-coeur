@@ -619,6 +619,25 @@ class SingleBuildingHistoryTest(APITestCase):
             data[0]["event"]["details"]["updated_fields"], ["is_active"]
         )
 
+    def test_non_canonical_rnb_id(self):
+        """
+        Input: the RNB ID of an existing building, lowercased and/or split with dashes.
+        Expected: 200 and the same history as with the canonical RNB ID.
+        """
+        canonical = self.client.get(f"/api/alpha/buildings/{self.rnb_id}/history/")
+        self.assertEqual(canonical.status_code, 200)
+        self.assertGreater(len(canonical.json()), 0)
+
+        dashed = "-".join(
+            [self.rnb_id[0:4], self.rnb_id[4:8], self.rnb_id[8:12]]
+        ).lower()
+
+        for rnb_id in [self.rnb_id.lower(), dashed]:
+            with self.subTest(rnb_id=rnb_id):
+                r = self.client.get(f"/api/alpha/buildings/{rnb_id}/history/")
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(r.json(), canonical.json())
+
     def test_unknwon_rnb_id(self):
         """
         Test that the history endpoint returns a 404 when the RNB ID does not exist
