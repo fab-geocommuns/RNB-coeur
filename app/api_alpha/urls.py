@@ -1,4 +1,5 @@
 from api_alpha.endpoints.ads.create_token import CreateAdsTokenView
+from api_alpha.endpoints.auth.captcha_challenge import CaptchaChallengeView
 from api_alpha.endpoints.auth.create_user import CreateUserView
 from api_alpha.endpoints.auth.mfa import (
     MFABackupCodesView,
@@ -158,6 +159,7 @@ urlpatterns: list[URLPattern | URLResolver] = [
     # Authentification
     path("login/", RNBAuthToken.as_view()),
     path("auth/users/", CreateUserView.as_view()),
+    path("auth/captcha/challenge/", CaptchaChallengeView.as_view()),
     path("auth/users/me/tokens", GetCurrentUserTokens.as_view()),
     path("auth/users/<str:user_email_b64>/token", GetUserToken.as_view()),
     path("auth/activate/<str:user_id_b64>/<str:token>/", ActivateUser.as_view()),
