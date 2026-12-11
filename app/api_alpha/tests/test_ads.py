@@ -11,6 +11,7 @@ from batid.tests.helpers import (
 )
 from batid.utils.auth import make_random_password
 from batid.utils.constants import ADS_GROUP_NAME
+from django.conf import settings
 from django.contrib.auth.models import Group, Permission, User
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.gis.geos import GEOSGeometry
@@ -1044,6 +1045,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
         )
         self.assertIsNotNone(r_data[0]["token"])
         self.assertIsNotNone(r_data[1]["token"])
+        self.assertEqual(r.json()["updated_users"], [])
 
         # Check User in DB
         john = User.objects.get(username=username)
@@ -1102,6 +1104,22 @@ class ADSEndpointsWithAuthTest(APITestCase):
             "organization_name": "TempOrg",
             "organization_managed_cities": list(managed_cities),
         }
+
+    @staticmethod
+    def _existing_account(*, username, email, organization=None, is_active=True):
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            password="a-usable-password",
+            is_active=is_active,
+        )
+        contributors, _ = Group.objects.get_or_create(
+            name=settings.CONTRIBUTORS_GROUP_NAME
+        )
+        user.groups.add(contributors)
+        UserProfile.objects.create(user=user, organization=organization)
+        Token.objects.create(user=user)
+        return user
 
     def test_ads_create_user_existing_username(self):
         """
@@ -1171,25 +1189,34 @@ class ADSEndpointsWithAuthTest(APITestCase):
     def test_ads_create_user_duplicate_username(self):
         """
         Input: the same valid alice payload twice in one batch.
-        Expected: 400 listing alice in duplicate_usernames; alice is not created.
+        Expected: 400 listing alice in duplicate_usernames and her email in
+        duplicate_emails; alice is not created.
         """
         r = self._post_ads_users(
             [self._ads_user(username="alice"), self._ads_user(username="alice")]
         )
 
         self.assertEqual(r.status_code, 400)
-        self.assertEqual(r.json(), {"errors": {"duplicate_usernames": ["alice"]}})
+        self.assertEqual(
+            r.json(),
+            {
+                "errors": {
+                    "duplicate_usernames": ["alice"],
+                    "duplicate_emails": ["alice@exemple.fr"],
+                }
+            },
+        )
         self.assertFalse(User.objects.filter(username="alice").exists())
 
     def test_ads_create_user_malformed_email(self):
         """
-        Input: batch with alice (empty email, still allowed) and bob (email "bob@").
+        Input: batch with alice (valid email) and bob (email "bob@").
         Expected: 400 with an email error on bob's entry only; neither alice nor bob
         is created.
         """
         r = self._post_ads_users(
             [
-                {**self._ads_user(username="alice"), "email": ""},
+                self._ads_user(username="alice"),
                 {**self._ads_user(username="bob"), "email": "bob@"},
             ]
         )
@@ -1252,6 +1279,335 @@ class ADSEndpointsWithAuthTest(APITestCase):
         self.assertEqual(r.status_code, 400)
         self.assertEqual(r.json(), {"errors": {"existing_usernames": ["johndoe"]}})
         self.assertFalse(User.objects.filter(username="alice").exists())
+
+    def test_ads_create_user_concurrent_creation_same_email(self):
+        """
+        Input: alice (alice@exemple.fr), as if the same batch sent concurrently, or a
+        signup, created her account right after the batch check (the check and the first
+        lookup by email are forced to see nothing).
+        Expected: the insert fails on the unique username, the second check finds no
+        error and the batch is retried once: 200, alice in updated_users, not in
+        created_users; still a single alice account, now in the ADS group.
+        """
+        alice = self._existing_account(username="alice", email="alice@exemple.fr")
+
+        with (
+            mock.patch(
+                "api_alpha.endpoints.ads.create_token._batch_errors",
+                wraps=create_token._batch_errors,
+                side_effect=[{}, mock.DEFAULT],
+            ),
+            mock.patch(
+                "api_alpha.endpoints.ads.create_token._accounts_by_email",
+                wraps=create_token._accounts_by_email,
+                side_effect=[{}, mock.DEFAULT, mock.DEFAULT],
+            ),
+        ):
+            r = self._post_ads_users([self._ads_user(username="alice")])
+
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["created_users"], [])
+        self.assertEqual(
+            [user["username"] for user in r.json()["updated_users"]], ["alice"]
+        )
+        self.assertEqual(User.objects.filter(username="alice").count(), 1)
+        self.assertTrue(alice.groups.filter(name=ADS_GROUP_NAME).exists())
+
+    def test_ads_token_existing_email_grants_ads(self):
+        """
+        Input: account marie.agglo (email Marie.Dupont@Agglo.fr, contributor, org "Agglo"
+        without codes, as after a ProConnect signup); a superuser posts her email in lower
+        case with username "marie.dupont@agglo.fr", org "Ignored Org" and 38185.
+        Expected: 200, no created user, marie.agglo in updated_users with her stored email,
+        her org, her existing token and 38185 added; no new user nor "Ignored Org"; she is
+        in the ADS and contributors groups with her password kept; her token creates an ADS
+        in Grenoble.
+        """
+        agglo = Organization.objects.create(name="Agglo")
+        marie = self._existing_account(
+            username="marie.agglo", email="Marie.Dupont@Agglo.fr", organization=agglo
+        )
+        user_count = User.objects.count()
+
+        r = self._post_ads_users(
+            [
+                {
+                    "username": "marie.dupont@agglo.fr",
+                    "email": "marie.dupont@agglo.fr",
+                    "organization_name": "Ignored Org",
+                    "organization_managed_cities": ["38185"],
+                }
+            ]
+        )
+
+        self.assertEqual(r.status_code, 200)
+        marie_token = Token.objects.get(user=marie).key
+        self.assertEqual(
+            r.json(),
+            {
+                "created_users": [],
+                "updated_users": [
+                    {
+                        "username": "marie.agglo",
+                        # create_user lowercases the domain only.
+                        "email": "Marie.Dupont@agglo.fr",
+                        "organization_name": "Agglo",
+                        "token": marie_token,
+                        "added_managed_cities": ["38185"],
+                    }
+                ],
+            },
+        )
+        self.assertEqual(User.objects.count(), user_count)
+        self.assertFalse(User.objects.filter(username="marie.dupont@agglo.fr").exists())
+        self.assertFalse(Organization.objects.filter(name="Ignored Org").exists())
+        marie.refresh_from_db()
+        self.assertEqual(
+            set(marie.groups.values_list("name", flat=True)),
+            {ADS_GROUP_NAME, settings.CONTRIBUTORS_GROUP_NAME},
+        )
+        self.assertTrue(marie.check_password("a-usable-password"))
+        agglo.refresh_from_db()
+        self.assertEqual(agglo.managed_cities, ["38185"])
+
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + marie_token)
+        r = self.client.post(
+            "/api/alpha/ads/",
+            data=json.dumps(
+                {
+                    "file_number": "ADS-TEST-EXISTING-ACCOUNT",
+                    "decided_at": "2020-03-18",
+                    "buildings_operations": [
+                        {
+                            "operation": "build",
+                            "shape": {
+                                "type": "Point",
+                                "coordinates": [5.717771597834023, 45.17739684209898],
+                            },
+                        }
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(r.status_code, 201)
+
+    def test_ads_token_existing_email_adds_cities_union(self):
+        """
+        Input: account whose org manages ["38185", "33118"]; posts its email with
+        ["33118", "75056", "75056"], then the same batch again.
+        Expected: first call adds only ["75056"] and the org stores
+        ["38185", "33118", "75056"]; second call adds [], org unchanged, same token.
+        """
+        org = Organization.objects.create(
+            name="Agglo", managed_cities=["38185", "33118"]
+        )
+        account = self._existing_account(
+            username="marie.agglo", email="marie@agglo.fr", organization=org
+        )
+        batch = [
+            {
+                "username": "marie@agglo.fr",
+                "email": "marie@agglo.fr",
+                "organization_name": "Agglo",
+                "organization_managed_cities": ["33118", "75056", "75056"],
+            }
+        ]
+
+        first = self._post_ads_users(batch)
+        second = self._post_ads_users(batch)
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(
+            first.json()["updated_users"][0]["added_managed_cities"], ["75056"]
+        )
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.json()["updated_users"][0]["added_managed_cities"], [])
+        org.refresh_from_db()
+        self.assertEqual(org.managed_cities, ["38185", "33118", "75056"])
+        token = Token.objects.get(user=account).key
+        self.assertEqual(first.json()["updated_users"][0]["token"], token)
+        self.assertEqual(second.json()["updated_users"][0]["token"], token)
+
+    def test_ads_token_existing_email_without_organization(self):
+        """
+        Input: one account with a profile but no organization, one account with no
+        profile at all; both posted in one batch with org "New Agglo" and 38185.
+        Expected: 200, a single "New Agglo" org managing ["38185"], both profiles point to
+        it, the first entry reports ["38185"] added, the second [].
+        """
+        self._existing_account(username="anne", email="anne@agglo.fr")
+        paul = User.objects.create_user(username="paul", email="paul@agglo.fr")
+
+        r = self._post_ads_users(
+            [
+                {
+                    "username": "anne@agglo.fr",
+                    "email": "anne@agglo.fr",
+                    "organization_name": "New Agglo",
+                    "organization_managed_cities": ["38185"],
+                },
+                {
+                    "username": "paul@agglo.fr",
+                    "email": "paul@agglo.fr",
+                    "organization_name": "New Agglo",
+                    "organization_managed_cities": ["38185"],
+                },
+            ]
+        )
+
+        self.assertEqual(r.status_code, 200)
+        updated = r.json()["updated_users"]
+        self.assertEqual(
+            [(u["username"], u["organization_name"]) for u in updated],
+            [("anne", "New Agglo"), ("paul", "New Agglo")],
+        )
+        self.assertEqual([u["added_managed_cities"] for u in updated], [["38185"], []])
+        new_agglo = Organization.objects.get(name="New Agglo")
+        self.assertEqual(new_agglo.managed_cities, ["38185"])
+        self.assertEqual(
+            set(
+                UserProfile.objects.filter(
+                    user__username__in=["anne", "paul"]
+                ).values_list("organization_id", flat=True)
+            ),
+            {new_agglo.id},
+        )
+        self.assertTrue(Token.objects.filter(user=paul).exists())
+
+    def test_ads_token_existing_email_username_of_other_account(self):
+        """
+        Input: account marie.agglo; an entry with her email but username johndoe
+        (another account), then the same entry with her own username.
+        Expected: first call 400 listing johndoe in existing_usernames and marie is not
+        in the ADS group; second call 200 (her own username is not a conflict).
+        """
+        marie = self._existing_account(username="marie.agglo", email="marie@agglo.fr")
+        entry = {
+            "username": "johndoe",
+            "email": "marie@agglo.fr",
+            "organization_name": "Agglo",
+            "organization_managed_cities": ["38185"],
+        }
+
+        r = self._post_ads_users([entry])
+
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json(), {"errors": {"existing_usernames": ["johndoe"]}})
+        self.assertFalse(marie.groups.filter(name=ADS_GROUP_NAME).exists())
+
+        r = self._post_ads_users([{**entry, "username": "marie.agglo"}])
+
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["updated_users"][0]["username"], "marie.agglo")
+
+    def test_ads_token_email_errors(self):
+        """
+        Input: one batch with (a) an email shared by two accounts in different case,
+        (b) the email of a deactivated account, (c) a new email sent twice in different
+        case, plus a valid known account (marie).
+        Expected: 400 with ambiguous_emails, inactive_emails and duplicate_emails (emails
+        as sent, sorted); nothing written: no new user, marie not in the ADS group, her
+        org codes unchanged.
+        """
+        self._existing_account(username="twin1", email="twin@agglo.fr")
+        self._existing_account(username="twin2", email="Twin@Agglo.fr")
+        self._existing_account(username="gone", email="gone@agglo.fr", is_active=False)
+        org = Organization.objects.create(name="Agglo", managed_cities=["33118"])
+        marie = self._existing_account(
+            username="marie.agglo", email="marie@agglo.fr", organization=org
+        )
+        user_count = User.objects.count()
+
+        r = self._post_ads_users(
+            [
+                {**self._ads_user(username="twin"), "email": "twin@agglo.fr"},
+                {**self._ads_user(username="gone2"), "email": "gone@agglo.fr"},
+                {**self._ads_user(username="new1"), "email": "new@agglo.fr"},
+                {**self._ads_user(username="new2"), "email": "New@Agglo.fr"},
+                {**self._ads_user(username="marie"), "email": "marie@agglo.fr"},
+            ]
+        )
+
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(
+            r.json(),
+            {
+                "errors": {
+                    "ambiguous_emails": ["twin@agglo.fr"],
+                    "inactive_emails": ["gone@agglo.fr"],
+                    "duplicate_emails": ["New@Agglo.fr", "new@agglo.fr"],
+                }
+            },
+        )
+        self.assertEqual(User.objects.count(), user_count)
+        self.assertFalse(marie.groups.filter(name=ADS_GROUP_NAME).exists())
+        org.refresh_from_db()
+        self.assertEqual(org.managed_cities, ["33118"])
+
+    def test_ads_token_mixed_batch(self):
+        """
+        Input: one batch with a new user (alice) and a known email (marie, org managing
+        ["33118"]); then the same batch plus an unknown INSEE code on marie's entry.
+        Expected: first call 200, alice in created_users with an unusable password, marie
+        in updated_users with 38185 added; second call 400 unknown_insee_codes and marie's
+        org codes unchanged.
+        """
+        org = Organization.objects.create(name="Agglo", managed_cities=["33118"])
+        self._existing_account(
+            username="marie.agglo", email="marie@agglo.fr", organization=org
+        )
+        marie_entry = {**self._ads_user(username="marie"), "email": "marie@agglo.fr"}
+
+        r = self._post_ads_users([self._ads_user(username="alice"), marie_entry])
+
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([u["username"] for u in r.json()["created_users"]], ["alice"])
+        self.assertEqual(
+            [u["username"] for u in r.json()["updated_users"]], ["marie.agglo"]
+        )
+        self.assertFalse(User.objects.get(username="alice").has_usable_password())
+        org.refresh_from_db()
+        self.assertEqual(org.managed_cities, ["33118", "38185"])
+
+        r = self._post_ads_users(
+            [
+                self._ads_user(username="bob"),
+                {**marie_entry, "organization_managed_cities": ["75056", "99999"]},
+            ]
+        )
+
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json(), {"errors": {"unknown_insee_codes": ["99999"]}})
+        self.assertFalse(User.objects.filter(username="bob").exists())
+        org.refresh_from_db()
+        self.assertEqual(org.managed_cities, ["33118", "38185"])
+
+    def test_ads_token_empty_email_refused(self):
+        """
+        Input: batch with alice (valid email) and bob (empty email, johndoe's email is
+        empty too).
+        Expected: 400 with an email error on bob's entry only; neither alice nor bob nor
+        TempOrg is created; johndoe keeps his organization Test Org and his token.
+        """
+        r = self._post_ads_users(
+            [
+                self._ads_user(username="alice"),
+                {**self._ads_user(username="bob"), "email": ""},
+            ]
+        )
+
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(
+            r.json(),
+            {"errors": [{}, {"email": ["Ce champ ne peut être vide."]}]},
+        )
+        self.assertFalse(User.objects.filter(username__in=["alice", "bob"]).exists())
+        self.assertFalse(Organization.objects.filter(name="TempOrg").exists())
+        self.assertEqual(Token.objects.get(user=self.user).key, self.token.key)
+        self.assertEqual(
+            UserProfile.objects.get(user=self.user).organization.name, "Test Org"
+        )
 
     # def test_batch_create(self):
     #     data = [
