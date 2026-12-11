@@ -23,7 +23,8 @@ body:json {
 
 assert {
   res.status: eq 200
-  res.body.created_users[0].token: isString
+  res.body.created_users: isArray
+  res.body.updated_users: isArray
 }
 
 docs {
@@ -41,14 +42,22 @@ docs {
   ]
   ```
 
-  Le token est dans `created_users[0].token`.
+  Le token est dans `created_users[i].token` pour un nouveau compte, dans
+  `updated_users[i].token` pour un compte qui existait déjà.
 
-  Avant l'envoi, dans l'admin Django :
+  Avant l'envoi, dans Django Admin :
 
-  1. Le compte ne doit pas exister (Utilisateurs) : l'appel désactiverait son mot de passe et
-     remplacerait son organisation.
-  2. Si l'organisation existe déjà (Organisations), ses communes ne changent pas : les codes envoyés
-     sont ignorés. Comparer ses communes à celles demandées.
-  3. Les codes INSEE ne sont pas contrôlés : un code faux crée un compte qui ne pourra pas déclarer
-     d'ADS dans la commune voulue.
+  1. Chercher l'email dans Utilisateurs. Si un compte existe, l'appel lui donne l'accès ADS sans
+     créer de second compte : il garde son mot de passe, ses groupes et son nom d'utilisateur, et
+     les codes envoyés sont ajoutés aux communes de son organisation (le nom d'utilisateur et le nom
+     d'organisation envoyés sont ignorés). Vérifier que c'est la bonne personne et la bonne
+     organisation. Un compte sans organisation reçoit celle envoyée ; un compte ProConnect peut être
+     rattaché à l'organisation de son SIREN (sans ces codes) à sa prochaine connexion ProConnect :
+     revérifier son organisation après coup.
+  2. Nouveau compte avec un nom d'organisation qui existe déjà (Organisations) : les communes de
+     cette organisation ne changent pas, les codes envoyés sont ignorés. Comparer ses communes à
+     celles demandées.
+  3. Refus à prévoir (400, rien n'est écrit) : email vide, code INSEE inconnu, nom d'utilisateur
+     pris par un autre compte, email partagé par plusieurs comptes, compte désactivé, même email deux
+     fois dans l'envoi.
 }
