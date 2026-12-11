@@ -78,6 +78,29 @@ class Command(BaseCommand):
                         user["token"],
                     ]
                 )
+
+            updated_users = response.json().get("updated_users", [])
+            if updated_users:
+                self.stdout.write("Updated users:")
+                writer.writerow(
+                    [
+                        "username",
+                        "email",
+                        "organization_name",
+                        "token",
+                        "added_managed_cities",
+                    ]
+                )
+                for user in updated_users:
+                    writer.writerow(
+                        [
+                            user["username"],
+                            user["email"],
+                            user["organization_name"],
+                            user["token"],
+                            ",".join(user["added_managed_cities"]),
+                        ]
+                    )
         else:
             self.stderr.write(
                 f"Error during API call: {response.status_code} - {response.text}"
