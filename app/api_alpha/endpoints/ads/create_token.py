@@ -5,7 +5,7 @@ from typing import Any
 from batid.models import City, Organization, UserProfile
 from batid.utils.constants import ADS_GROUP_NAME
 from django.contrib.auth.models import Group, User
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Count
 from django.db.models.functions import Lower
 from django.http import HttpResponse, JsonResponse
@@ -32,16 +32,20 @@ class _AdsUserSerializer(serializers.Serializer):
     organization_managed_cities = serializers.ListField(child=serializers.CharField())
 
 
+class _BatchRejected(Exception):
+    """The batch fails a check; nothing is written."""
+
+    def __init__(self, errors: dict[str, list[str]]):
+        super().__init__(errors)
+        self.errors = errors
+
+
 def _accounts_by_email(ads_users: list[dict]) -> dict[str, list[User]]:
-    """Map each email of the batch, lowercased, to the accounts using it, locked until commit."""
+    """Map each email of the batch, lowercased, to the accounts using it."""
     emails = {ads_user["email"].lower() for ads_user in ads_users}
     accounts: dict[str, list[User]] = defaultdict(list)
-    # Locked in id order: a concurrent request on the same account waits for this one to commit.
-    for user in (
-        User.objects.select_for_update()
-        .annotate(email_lower=Lower("email"))
-        .filter(email_lower__in=emails)
-        .order_by("id")
+    for user in User.objects.annotate(email_lower=Lower("email")).filter(
+        email_lower__in=emails
     ):
         accounts[user.email_lower].append(user)
     return accounts
@@ -132,6 +136,18 @@ def _batch_errors(
     return {kind: values for kind, values in errors.items() if values}
 
 
+def _organization_named(*, name: str, defaults: dict) -> Organization:
+    """Return the organization with this name, created with these defaults if absent."""
+    try:
+        organization, _ = Organization.objects.get_or_create(
+            name=name, defaults=defaults
+        )
+    except Organization.MultipleObjectsReturned:
+        # Names are not unique: ProConnect or Django Admin may add a homonym after the check.
+        raise _BatchRejected({"ambiguous_organization_names": [name]})
+    return organization
+
+
 def _create_ads_user(ads_user: dict) -> dict:
     """Create the user, its ADS group membership, organization and token."""
     user = User.objects.create(
@@ -144,7 +160,7 @@ def _create_ads_user(ads_user: dict) -> dict:
     user.set_unusable_password()
     user.save()
 
-    organization, _ = Organization.objects.get_or_create(
+    organization = _organization_named(
         name=ads_user["organization_name"],
         defaults={"managed_cities": ads_user["organization_managed_cities"]},
     )
@@ -165,7 +181,7 @@ def _create_ads_user(ads_user: dict) -> dict:
 
 def _add_managed_cities(*, organization: Organization, codes: list[str]) -> list[str]:
     """Append the codes the organization does not manage yet, in request order; return them."""
-    # Locked re-read: two entries of the batch, or two requests, may extend the same organization.
+    # Locked re-read: an earlier entry of the batch or Django Admin may have changed the codes.
     current = (
         Organization.objects.select_for_update()
         .values_list("managed_cities", flat=True)
@@ -185,10 +201,11 @@ def _grant_ads_to_account(*, user: User, ads_user: dict) -> dict:
     group, _ = Group.objects.get_or_create(name=ADS_GROUP_NAME)
     user.groups.add(group)
 
-    profile, _ = UserProfile.objects.get_or_create(user=user)
+    # Locked: a ProConnect relink or a Django Admin merge of its organization waits for the batch.
+    profile, _ = UserProfile.objects.select_for_update().get_or_create(user=user)
     if profile.organization is None:
-        organization, _ = Organization.objects.get_or_create(
-            name=ads_user["organization_name"]
+        organization = _organization_named(
+            name=ads_user["organization_name"], defaults={}
         )
         profile.organization = organization
         profile.save(update_fields=["organization"])
@@ -209,19 +226,17 @@ def _grant_ads_to_account(*, user: User, ads_user: dict) -> dict:
     }
 
 
-class _BatchRejected(Exception):
-    """The batch fails a check; nothing is written."""
-
-    def __init__(self, errors: dict[str, list[str]]):
-        super().__init__(errors)
-        self.errors = errors
-
-
 @transaction.atomic
 def _apply_batch(ads_users: list[dict]) -> tuple[list[dict], list[dict]]:
     """Check the batch, grant ADS to the accounts matched by email, create the others; all or nothing."""
-    # Checked on the same locked read as the writes: an account a signup or a concurrent request
-    # created after the request started is checked too.
+    # One batch at a time: concurrent batches could create the same email or organization name
+    # twice, or lock the same organizations in opposite orders.
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s))", ["ads_token_batch"]
+        )
+    # Checked on the same read as the writes: an account a signup created after the request
+    # started is checked too.
     accounts = _accounts_by_email(ads_users)
     errors = _batch_errors(ads_users=ads_users, accounts=accounts)
     if errors:
@@ -245,8 +260,7 @@ def _apply_batch_with_retry(ads_users: list[dict]) -> tuple[list[dict], list[dic
     try:
         return _apply_batch(ads_users)
     except IntegrityError:
-        # A concurrent request or signup created one of these accounts after the read: the retry
-        # checks it, then refuses a username taken by another email or takes the existing-account path.
+        # A signup created one of these accounts after the read: the retry checks it, then refuses a username taken by another email or takes the existing-account path.
         return _apply_batch(ads_users)
 
 

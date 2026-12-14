@@ -1,6 +1,7 @@
 import json
 import threading
 import time
+from typing import Any
 from unittest import mock
 
 from api_alpha.endpoints.ads import create_token
@@ -17,7 +18,7 @@ from django.conf import settings
 from django.contrib.auth.models import Group, Permission, User
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.gis.geos import GEOSGeometry
-from django.db import connection
+from django.db import connection, transaction
 from django.test import TransactionTestCase
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
@@ -1589,12 +1590,12 @@ class ADSEndpointsWithAuthTest(APITestCase):
 
     def test_ads_token_ambiguous_organization_name(self):
         """
-        Input: two organizations named "Agglo" and a third "Agglo Sud"; a batch where a
-        new user and an account without organization send "Agglo", then a batch where an
-        account already in "Agglo Sud" sends "Agglo".
-        Expected: first call 400 listing "Agglo" in ambiguous_organization_names, nothing
-        written; second call 200, the name is not looked up for an account that has an
-        organization.
+        Input: two organizations named "Agglo" and a third "Agglo Sud"; "Agglo" sent by a
+        new user alone, then by an account without organization alone, then by an account
+        already in "Agglo Sud".
+        Expected: 400 listing "Agglo" in ambiguous_organization_names for each of the
+        first two batches, nothing written; 200 for the third, the name is not looked up
+        for an account that has an organization.
         """
         Organization.objects.create(name="Agglo")
         Organization.objects.create(name="Agglo")
@@ -1603,22 +1604,21 @@ class ADSEndpointsWithAuthTest(APITestCase):
         self._existing_account(
             username="marie", email="marie@agglo.fr", organization=sud
         )
+        new_user = {**self._ads_user(username="alice"), "organization_name": "Agglo"}
+        account_without_organization = {
+            **self._ads_user(username="anne"),
+            "email": "anne@agglo.fr",
+            "organization_name": "Agglo",
+        }
 
-        r = self._post_ads_users(
-            [
-                {**self._ads_user(username="alice"), "organization_name": "Agglo"},
-                {
-                    **self._ads_user(username="anne"),
-                    "email": "anne@agglo.fr",
-                    "organization_name": "Agglo",
-                },
-            ]
-        )
+        for entry in (new_user, account_without_organization):
+            with self.subTest(username=entry["username"]):
+                r = self._post_ads_users([entry])
 
-        self.assertEqual(r.status_code, 400)
-        self.assertEqual(
-            r.json(), {"errors": {"ambiguous_organization_names": ["Agglo"]}}
-        )
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(
+                    r.json(), {"errors": {"ambiguous_organization_names": ["Agglo"]}}
+                )
         self.assertFalse(User.objects.filter(username="alice").exists())
         self.assertFalse(anne.groups.filter(name=ADS_GROUP_NAME).exists())
         self.assertIsNone(UserProfile.objects.get(user=anne).organization)
@@ -1635,6 +1635,35 @@ class ADSEndpointsWithAuthTest(APITestCase):
 
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["updated_users"][0]["organization_name"], "Agglo Sud")
+
+    def test_ads_token_organization_name_made_ambiguous_after_check(self):
+        """
+        Input: a new user with organization "Agglo" (absent); another path creates two
+        "Agglo" organizations right after the batch check.
+        Expected: 400 listing "Agglo" in ambiguous_organization_names; alice is not
+        created.
+        """
+        batch_errors = create_token._batch_errors
+
+        def check_then_duplicate(**kwargs):
+            errors = batch_errors(**kwargs)
+            Organization.objects.create(name="Agglo")
+            Organization.objects.create(name="Agglo")
+            return errors
+
+        with mock.patch(
+            "api_alpha.endpoints.ads.create_token._batch_errors",
+            side_effect=check_then_duplicate,
+        ):
+            r = self._post_ads_users(
+                [{**self._ads_user(username="alice"), "organization_name": "Agglo"}]
+            )
+
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(
+            r.json(), {"errors": {"ambiguous_organization_names": ["Agglo"]}}
+        )
+        self.assertFalse(User.objects.filter(username="alice").exists())
 
     def test_ads_token_signup_before_apply_is_checked(self):
         """
@@ -1974,73 +2003,236 @@ class ADSEnpointsNoAuthTest(APITestCase):
         self.assertEqual(r.status_code, 200)
 
 
-class AdsTokenConcurrentGrantTest(TransactionTestCase):
-    def test_concurrent_grants_to_account_without_organization(self):
-        """
-        Input: an account already in the ADS group, without organization; two requests
-        grant it ADS at once, with organization_name "Org first" and "Org second"; the
-        first one is paused inside its transaction until the second one waits on a lock.
-        Expected: both responses and the stored profile name the same organization, the
-        one written by the first request.
-        """
-        ads_group, _ = Group.objects.get_or_create(name=ADS_GROUP_NAME)
-        marie = User.objects.create_user(username="marie", email="marie@agglo.fr")
-        marie.groups.add(ads_group)
-        UserProfile.objects.create(user=marie)
-        first_paused = threading.Event()
-        release_first = threading.Event()
-        add_managed_cities = create_token._add_managed_cities
-        results = {}
+class AdsTokenConcurrencyTest(TransactionTestCase):
+    def setUp(self):
+        # Created by a batch, the group would make the other batch wait on its insert.
+        self.ads_group, _ = Group.objects.get_or_create(name=ADS_GROUP_NAME)
 
-        def pause_first(**kwargs):
+    def _race(self, *, pause_before: str, call: int, first, second):
+        """Run first until its call-th call of create_token.<pause_before>, then second;
+        release first once second waits on a lock held by first, or after 10 s.
+        Return each thread's result or exception, and whether second waited on first."""
+        paused = threading.Event()
+        release = threading.Event()
+        pids: dict[str, int] = {}
+        outcomes: dict[str, Any] = {}
+        calls = 0
+        real = getattr(create_token, pause_before)
+
+        def pausing(*args, **kwargs):
+            nonlocal calls
             if threading.current_thread().name == "first":
-                first_paused.set()
-                release_first.wait(10)
-            return add_managed_cities(**kwargs)
+                calls += 1
+                if calls == call:
+                    paused.set()
+                    release.wait(10)
+            return real(*args, **kwargs)
 
-        def grant(organization_name):
+        def run(work):
+            name = threading.current_thread().name
             try:
-                results[threading.current_thread().name] = create_token._apply_batch(
-                    [
-                        {
-                            "username": "marie",
-                            "email": "marie@agglo.fr",
-                            "organization_name": organization_name,
-                            "organization_managed_cities": [],
-                        }
-                    ]
-                )
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT pg_backend_pid()")
+                    pids[name] = cursor.fetchone()[0]
+                outcomes[name] = work()
+            except Exception as error:
+                outcomes[name] = error
             finally:
                 connection.close()
 
-        def lock_waits():
+        def second_waits_on_first() -> bool:
+            if "second" not in pids:
+                return False
             with connection.cursor() as cursor:
                 cursor.execute(
-                    "SELECT count(*) FROM pg_stat_activity"
-                    " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                    "SELECT %s = ANY(pg_blocking_pids(%s))",
+                    [pids["first"], pids["second"]],
                 )
                 return cursor.fetchone()[0]
 
-        first = threading.Thread(target=grant, args=("Org first",), name="first")
-        second = threading.Thread(target=grant, args=("Org second",), name="second")
+        first_thread = threading.Thread(target=run, args=(first,), name="first")
+        second_thread = threading.Thread(target=run, args=(second,), name="second")
+        waited = False
         with mock.patch(
-            "api_alpha.endpoints.ads.create_token._add_managed_cities",
-            side_effect=pause_first,
+            f"api_alpha.endpoints.ads.create_token.{pause_before}",
+            side_effect=pausing,
         ):
-            first.start()
-            self.assertTrue(first_paused.wait(10))
-            second.start()
-            deadline = time.monotonic() + 10
-            while not lock_waits() and time.monotonic() < deadline:
-                time.sleep(0.05)
-            release_first.set()
-            first.join(10)
-            second.join(10)
+            try:
+                first_thread.start()
+                if paused.wait(10):
+                    second_thread.start()
+                    deadline = time.monotonic() + 10
+                    while not waited and time.monotonic() < deadline:
+                        waited = second_waits_on_first()
+                        time.sleep(0.05)
+            finally:
+                release.set()
+                first_thread.join(10)
+                if second_thread.ident is not None:
+                    second_thread.join(10)
+        return outcomes, waited
 
+    @staticmethod
+    def _entry(*, username, email, organization_name):
+        return {
+            "username": username,
+            "email": email,
+            "organization_name": organization_name,
+            "organization_managed_cities": [],
+        }
+
+    @staticmethod
+    def _account(*, username, organization=None):
+        user = User.objects.create_user(username=username, email=f"{username}@agglo.fr")
+        UserProfile.objects.create(user=user, organization=organization)
+        return user
+
+    def test_concurrent_grants_to_account_without_organization(self):
+        """
+        Input: an account already in the ADS group, without organization; two batches
+        grant it ADS at once, with "Org first" and "Org second"; the first is paused
+        inside its transaction until the second waits on it.
+        Expected: the second waits on the first; both responses and the stored profile
+        name "Org first".
+        """
+        marie = self._account(username="marie")
+        marie.groups.add(self.ads_group)
+
+        def grant(organization_name):
+            return lambda: create_token._apply_batch(
+                [
+                    self._entry(
+                        username="marie",
+                        email="marie@agglo.fr",
+                        organization_name=organization_name,
+                    )
+                ]
+            )
+
+        outcomes, waited = self._race(
+            pause_before="_add_managed_cities",
+            call=1,
+            first=grant("Org first"),
+            second=grant("Org second"),
+        )
+
+        self.assertTrue(waited)
         announced = {
-            name: result[1][0]["organization_name"] for name, result in results.items()
+            name: outcome[1][0]["organization_name"]
+            for name, outcome in outcomes.items()
         }
         self.assertEqual(announced, {"first": "Org first", "second": "Org first"})
         self.assertEqual(
             UserProfile.objects.get(user=marie).organization.name, "Org first"
         )
+
+    def test_concurrent_batches_on_crossed_organizations(self):
+        """
+        Input: accounts a and d in organization X, b and c in organization Y; batch
+        [a, b] and batch [c, d] at once, the first paused after extending X.
+        Expected: the second waits on the first; both batches succeed (no deadlock).
+        """
+        x = Organization.objects.create(name="X")
+        y = Organization.objects.create(name="Y")
+        for username, organization in (("a", x), ("b", y), ("c", y), ("d", x)):
+            self._account(username=username, organization=organization)
+
+        def batch(*usernames):
+            return lambda: create_token._apply_batch(
+                [
+                    self._entry(
+                        username=username,
+                        email=f"{username}@agglo.fr",
+                        organization_name="Ignored",
+                    )
+                    for username in usernames
+                ]
+            )
+
+        outcomes, waited = self._race(
+            pause_before="_add_managed_cities",
+            call=2,
+            first=batch("a", "b"),
+            second=batch("c", "d"),
+        )
+
+        self.assertTrue(waited)
+        for name in ("first", "second"):
+            self.assertIsInstance(outcomes[name], tuple, outcomes[name])
+
+    def test_concurrent_creations_same_email_and_organization(self):
+        """
+        Input: a batch creating alice@exemple.fr (organization "Agglo") then zed, paused
+        before zed; meanwhile a batch creating Alice@Exemple.fr as alice2, also "Agglo".
+        Expected: the second waits on the first, then grants ADS to the account the first
+        created: a single account for this email and a single "Agglo" organization.
+        """
+        outcomes, waited = self._race(
+            pause_before="_create_ads_user",
+            call=2,
+            first=lambda: create_token._apply_batch(
+                [
+                    self._entry(
+                        username="alice",
+                        email="alice@exemple.fr",
+                        organization_name="Agglo",
+                    ),
+                    self._entry(
+                        username="zed", email="zed@exemple.fr", organization_name="Z"
+                    ),
+                ]
+            ),
+            second=lambda: create_token._apply_batch(
+                [
+                    self._entry(
+                        username="alice2",
+                        email="Alice@Exemple.fr",
+                        organization_name="Agglo",
+                    )
+                ]
+            ),
+        )
+
+        self.assertTrue(waited)
+        self.assertEqual(
+            [user["username"] for user in outcomes["second"][1]], ["alice"]
+        )
+        self.assertEqual(
+            User.objects.filter(email__iexact="alice@exemple.fr").count(), 1
+        )
+        self.assertEqual(Organization.objects.filter(name="Agglo").count(), 1)
+
+    def test_organization_merged_during_grant(self):
+        """
+        Input: an account in organization X; a batch grants it ADS and is paused before
+        extending X; meanwhile the Django Admin merge moves X's profiles to Y and deletes
+        X.
+        Expected: the merge waits on the batch; the batch succeeds and reports X.
+        """
+        x = Organization.objects.create(name="X")
+        y = Organization.objects.create(name="Y")
+        self._account(username="marie", organization=x)
+
+        def merge_x_into_y():
+            with transaction.atomic():
+                UserProfile.objects.filter(organization=x).update(organization=y)
+                x.delete()
+
+        outcomes, waited = self._race(
+            pause_before="_add_managed_cities",
+            call=1,
+            first=lambda: create_token._apply_batch(
+                [
+                    self._entry(
+                        username="marie",
+                        email="marie@agglo.fr",
+                        organization_name="Ignored",
+                    )
+                ]
+            ),
+            second=merge_x_into_y,
+        )
+
+        self.assertTrue(waited)
+        self.assertIsInstance(outcomes["first"], tuple, outcomes["first"])
+        self.assertEqual(outcomes["first"][1][0]["organization_name"], "X")
