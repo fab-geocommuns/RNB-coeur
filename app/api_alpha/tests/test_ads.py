@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 from unittest import mock
 
 from api_alpha.endpoints.ads import create_token
@@ -15,6 +17,8 @@ from django.conf import settings
 from django.contrib.auth.models import Group, Permission, User
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.gis.geos import GEOSGeometry
+from django.db import connection
+from django.test import TransactionTestCase
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
@@ -1300,7 +1304,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
             mock.patch(
                 "api_alpha.endpoints.ads.create_token._accounts_by_email",
                 wraps=create_token._accounts_by_email,
-                side_effect=[{}, mock.DEFAULT, mock.DEFAULT],
+                side_effect=[{}, mock.DEFAULT],
             ),
         ):
             r = self._post_ads_users([self._ads_user(username="alice")])
@@ -1582,6 +1586,84 @@ class ADSEndpointsWithAuthTest(APITestCase):
         self.assertFalse(User.objects.filter(username="bob").exists())
         org.refresh_from_db()
         self.assertEqual(org.managed_cities, ["33118", "38185"])
+
+    def test_ads_token_ambiguous_organization_name(self):
+        """
+        Input: two organizations named "Agglo" and a third "Agglo Sud"; a batch where a
+        new user and an account without organization send "Agglo", then a batch where an
+        account already in "Agglo Sud" sends "Agglo".
+        Expected: first call 400 listing "Agglo" in ambiguous_organization_names, nothing
+        written; second call 200, the name is not looked up for an account that has an
+        organization.
+        """
+        Organization.objects.create(name="Agglo")
+        Organization.objects.create(name="Agglo")
+        anne = self._existing_account(username="anne", email="anne@agglo.fr")
+        sud = Organization.objects.create(name="Agglo Sud")
+        self._existing_account(
+            username="marie", email="marie@agglo.fr", organization=sud
+        )
+
+        r = self._post_ads_users(
+            [
+                {**self._ads_user(username="alice"), "organization_name": "Agglo"},
+                {
+                    **self._ads_user(username="anne"),
+                    "email": "anne@agglo.fr",
+                    "organization_name": "Agglo",
+                },
+            ]
+        )
+
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(
+            r.json(), {"errors": {"ambiguous_organization_names": ["Agglo"]}}
+        )
+        self.assertFalse(User.objects.filter(username="alice").exists())
+        self.assertFalse(anne.groups.filter(name=ADS_GROUP_NAME).exists())
+        self.assertIsNone(UserProfile.objects.get(user=anne).organization)
+
+        r = self._post_ads_users(
+            [
+                {
+                    **self._ads_user(username="marie"),
+                    "email": "marie@agglo.fr",
+                    "organization_name": "Agglo",
+                }
+            ]
+        )
+
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["updated_users"][0]["organization_name"], "Agglo Sud")
+
+    def test_ads_token_signup_before_apply_is_checked(self):
+        """
+        Input: an entry for a new email; a signup creates a deactivated account with this
+        email just before the batch is applied, after the request has started.
+        Expected: 400 listing the email in inactive_emails; the deactivated account is not
+        in the ADS group and has no organization.
+        """
+        apply_batch = create_token._apply_batch
+
+        def signup_then_apply(ads_users):
+            self._existing_account(
+                username="alice.signup", email="alice@exemple.fr", is_active=False
+            )
+            return apply_batch(ads_users)
+
+        with mock.patch(
+            "api_alpha.endpoints.ads.create_token._apply_batch",
+            side_effect=signup_then_apply,
+        ):
+            r = self._post_ads_users([self._ads_user(username="alice")])
+
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(
+            r.json(), {"errors": {"inactive_emails": ["alice@exemple.fr"]}}
+        )
+        signup = User.objects.get(username="alice.signup")
+        self.assertFalse(signup.groups.filter(name=ADS_GROUP_NAME).exists())
+        self.assertIsNone(UserProfile.objects.get(user=signup).organization)
 
     def test_ads_token_empty_email_refused(self):
         """
@@ -1890,3 +1972,75 @@ class ADSEnpointsNoAuthTest(APITestCase):
     def test_permis_detail(self):
         r = self.client.get("/api/alpha/permis/ADS-TEST-UPDATE-BDG/")
         self.assertEqual(r.status_code, 200)
+
+
+class AdsTokenConcurrentGrantTest(TransactionTestCase):
+    def test_concurrent_grants_to_account_without_organization(self):
+        """
+        Input: an account already in the ADS group, without organization; two requests
+        grant it ADS at once, with organization_name "Org first" and "Org second"; the
+        first one is paused inside its transaction until the second one waits on a lock.
+        Expected: both responses and the stored profile name the same organization, the
+        one written by the first request.
+        """
+        ads_group, _ = Group.objects.get_or_create(name=ADS_GROUP_NAME)
+        marie = User.objects.create_user(username="marie", email="marie@agglo.fr")
+        marie.groups.add(ads_group)
+        UserProfile.objects.create(user=marie)
+        first_paused = threading.Event()
+        release_first = threading.Event()
+        add_managed_cities = create_token._add_managed_cities
+        results = {}
+
+        def pause_first(**kwargs):
+            if threading.current_thread().name == "first":
+                first_paused.set()
+                release_first.wait(10)
+            return add_managed_cities(**kwargs)
+
+        def grant(organization_name):
+            try:
+                results[threading.current_thread().name] = create_token._apply_batch(
+                    [
+                        {
+                            "username": "marie",
+                            "email": "marie@agglo.fr",
+                            "organization_name": organization_name,
+                            "organization_managed_cities": [],
+                        }
+                    ]
+                )
+            finally:
+                connection.close()
+
+        def lock_waits():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT count(*) FROM pg_stat_activity"
+                    " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                )
+                return cursor.fetchone()[0]
+
+        first = threading.Thread(target=grant, args=("Org first",), name="first")
+        second = threading.Thread(target=grant, args=("Org second",), name="second")
+        with mock.patch(
+            "api_alpha.endpoints.ads.create_token._add_managed_cities",
+            side_effect=pause_first,
+        ):
+            first.start()
+            self.assertTrue(first_paused.wait(10))
+            second.start()
+            deadline = time.monotonic() + 10
+            while not lock_waits() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            release_first.set()
+            first.join(10)
+            second.join(10)
+
+        announced = {
+            name: result[1][0]["organization_name"] for name, result in results.items()
+        }
+        self.assertEqual(announced, {"first": "Org first", "second": "Org first"})
+        self.assertEqual(
+            UserProfile.objects.get(user=marie).organization.name, "Org first"
+        )

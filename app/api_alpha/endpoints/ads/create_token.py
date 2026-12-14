@@ -6,6 +6,7 @@ from batid.models import City, Organization, UserProfile
 from batid.utils.constants import ADS_GROUP_NAME
 from django.contrib.auth.models import Group, User
 from django.db import IntegrityError, transaction
+from django.db.models import Count
 from django.db.models.functions import Lower
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
@@ -32,22 +33,41 @@ class _AdsUserSerializer(serializers.Serializer):
 
 
 def _accounts_by_email(ads_users: list[dict]) -> dict[str, list[User]]:
-    """Map each email of the batch, lowercased, to the accounts using it."""
+    """Map each email of the batch, lowercased, to the accounts using it, locked until commit."""
     emails = {ads_user["email"].lower() for ads_user in ads_users}
     accounts: dict[str, list[User]] = defaultdict(list)
-    for user in User.objects.annotate(email_lower=Lower("email")).filter(
-        email_lower__in=emails
+    # Locked in id order: a concurrent request on the same account waits for this one to commit.
+    for user in (
+        User.objects.select_for_update()
+        .annotate(email_lower=Lower("email"))
+        .filter(email_lower__in=emails)
+        .order_by("id")
     ):
         accounts[user.email_lower].append(user)
     return accounts
 
 
-def _batch_errors(ads_users: list[dict]) -> dict[str, list[str]]:
+def _batch_errors(
+    *, ads_users: list[dict], accounts: dict[str, list[User]]
+) -> dict[str, list[str]]:
     """Return every problem of the batch by kind; empty dict when the batch is valid."""
-    accounts = _accounts_by_email(ads_users)
 
     def matched_accounts(ads_user: dict) -> list[User]:
         return accounts.get(ads_user["email"].lower(), [])
+
+    organized_user_ids = set(
+        UserProfile.objects.filter(
+            user__in=[user for users in accounts.values() for user in users],
+            organization__isnull=False,
+        ).values_list("user_id", flat=True)
+    )
+    # Organization names are not unique; one is looked up by name for a new account or an
+    # account without organization.
+    looked_up_names = {
+        ads_user["organization_name"]
+        for ads_user in ads_users
+        if not any(user.id in organized_user_ids for user in matched_accounts(ads_user))
+    }
 
     usernames = [ads_user["username"] for ads_user in ads_users]
     username_owner_ids = dict(
@@ -101,6 +121,13 @@ def _batch_errors(ads_users: list[dict]) -> dict[str, list[str]]:
             }
         ),
         "unknown_insee_codes": sorted(insee_codes - known_codes),
+        "ambiguous_organization_names": sorted(
+            Organization.objects.filter(name__in=looked_up_names)
+            .values("name")
+            .annotate(count=Count("id"))
+            .filter(count__gt=1)
+            .values_list("name", flat=True)
+        ),
     }
     return {kind: values for kind, values in errors.items() if values}
 
@@ -182,14 +209,27 @@ def _grant_ads_to_account(*, user: User, ads_user: dict) -> dict:
     }
 
 
+class _BatchRejected(Exception):
+    """The batch fails a check; nothing is written."""
+
+    def __init__(self, errors: dict[str, list[str]]):
+        super().__init__(errors)
+        self.errors = errors
+
+
 @transaction.atomic
 def _apply_batch(ads_users: list[dict]) -> tuple[list[dict], list[dict]]:
-    """Grant ADS to the accounts matched by email, create the others; all or nothing."""
+    """Check the batch, grant ADS to the accounts matched by email, create the others; all or nothing."""
+    # Checked on the same locked read as the writes: an account a signup or a concurrent request
+    # created after the request started is checked too.
     accounts = _accounts_by_email(ads_users)
+    errors = _batch_errors(ads_users=ads_users, accounts=accounts)
+    if errors:
+        raise _BatchRejected(errors)
     created_users = []
     updated_users = []
     for ads_user in ads_users:
-        # Validation left at most one account per email.
+        # The checks left at most one account per email.
         matched = accounts.get(ads_user["email"].lower())
         if matched:
             updated_users.append(
@@ -198,6 +238,16 @@ def _apply_batch(ads_users: list[dict]) -> tuple[list[dict], list[dict]]:
         else:
             created_users.append(_create_ads_user(ads_user))
     return created_users, updated_users
+
+
+def _apply_batch_with_retry(ads_users: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Apply the batch, once more if an account it creates appeared after its read."""
+    try:
+        return _apply_batch(ads_users)
+    except IntegrityError:
+        # A concurrent request or signup created one of these accounts after the read: the retry
+        # checks it, then refuses a username taken by another email or takes the existing-account path.
+        return _apply_batch(ads_users)
 
 
 class CreateAdsTokenView(APIView):
@@ -215,19 +265,10 @@ class CreateAdsTokenView(APIView):
             return JsonResponse({"errors": serializer.errors}, status=400)
         ads_users = serializer.validated_data
 
-        errors = _batch_errors(ads_users)
-        if errors:
-            return JsonResponse({"errors": errors}, status=400)
-
         try:
-            created_users, updated_users = _apply_batch(ads_users)
-        except IntegrityError:
-            # A concurrent request or signup created one of these accounts since the check:
-            # refuse a username now taken by another email, else retry once (existing-account path).
-            errors = _batch_errors(ads_users)
-            if errors:
-                return JsonResponse({"errors": errors}, status=400)
-            created_users, updated_users = _apply_batch(ads_users)
+            created_users, updated_users = _apply_batch_with_retry(ads_users)
+        except _BatchRejected as rejected:
+            return JsonResponse({"errors": rejected.errors}, status=400)
 
         return JsonResponse(
             {"created_users": created_users, "updated_users": updated_users}
