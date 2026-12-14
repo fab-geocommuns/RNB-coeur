@@ -1,7 +1,7 @@
 last_run:
-  at: '2026-12-07T06:10:23Z'
+  at: '2026-12-14T06:10:00Z'
   mode: live
-  collected_until: '2026-12-04T15:26:47Z'
+  collected_until: '2026-12-11T14:57:37Z'
   errors: []
 families:
 - id: api-doc-contract-mismatch
@@ -2923,3 +2923,5 @@ processed:
   reason: test qui ne protège plus le correctif, propre à la fonctionnalité
 - comment_id: 4799035179
   reason: règle métier mal décrite dans la doc
+- comment_id: 4842567719
+  reason: règle métier (refus de l'adresse email vide à la création ADS)
