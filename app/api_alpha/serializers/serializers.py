@@ -790,8 +790,8 @@ class UserSerializer(serializers.ModelSerializer):
 
     def validate_email(self, value):
         if (
-            User.objects.filter(email=value).exists()
-            or User.objects.filter(username=value).exists()
+            User.objects.filter(email__iexact=value).exists()
+            or User.objects.filter(username__iexact=value).exists()
         ):
             raise serializers.ValidationError(
                 "Un utilisateur avec cette adresse email existe déjà."
@@ -800,7 +800,7 @@ class UserSerializer(serializers.ModelSerializer):
 
     def validate_username(self, value):
         if (
-            User.objects.filter(email=value).exists()
+            User.objects.filter(email__iexact=value).exists()
             or User.objects.filter(username=value).exists()
         ):
             raise serializers.ValidationError("Un utilisateur avec ce nom existe déjà.")

@@ -118,6 +118,71 @@ class UserCreation(APITestCase):
         )
 
     @mock.patch("api_alpha.endpoints.auth.create_user.validate_captcha")
+    def test_existing_email_in_another_case_is_rejected(self, mock_validate_captcha):
+        """
+        Input: an account with the email "julie.b+test@exemple.com" exists; signup with
+        the email "Julie.B+Test@Exemple.COM" and another username.
+        Expected: 400 with the existing-email error only, still one account.
+        """
+        User.objects.create_user(username="julie", email="julie.b+test@exemple.com")
+        data = {**self.julie_data, "email": "Julie.B+Test@Exemple.COM"}
+
+        response = self.client.post("/api/alpha/auth/users/", data)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json(),
+            {"email": ["Un utilisateur avec cette adresse email existe déjà."]},
+        )
+        self.assertEqual(User.objects.count(), 1)
+
+    @mock.patch("api_alpha.endpoints.auth.create_user.validate_captcha")
+    def test_username_equal_to_an_email_in_another_case_is_rejected(
+        self, mock_validate_captcha
+    ):
+        """
+        Input: an account with the email "julie.b+test@exemple.com" exists; signup with
+        the username "JULIE.B+TEST@exemple.com" and a new email.
+        Expected: 400 with the existing-username error only, still one account.
+        """
+        User.objects.create_user(username="julie", email="julie.b+test@exemple.com")
+        data = {
+            **self.julie_data,
+            "username": "JULIE.B+TEST@exemple.com",
+            "email": "another_email@exemple.fr",
+        }
+
+        response = self.client.post("/api/alpha/auth/users/", data)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json(),
+            {"username": ["Un utilisateur avec ce nom existe déjà."]},
+        )
+        self.assertEqual(User.objects.count(), 1)
+
+    @mock.patch("api_alpha.endpoints.auth.create_user.validate_captcha")
+    def test_email_equal_to_a_username_in_another_case_is_rejected(
+        self, mock_validate_captcha
+    ):
+        """
+        Input: an account with the username "Julie.B@Exemple.com" exists; signup with
+        the email "julie.b@exemple.com" and another username.
+        Expected: 400 with the existing-email error only, still one account.
+        """
+        User.objects.create_user(username="Julie.B@Exemple.com")
+        data = {**self.julie_data, "email": "julie.b@exemple.com"}
+
+        response = self.client.post("/api/alpha/auth/users/", data)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json(),
+            {"email": ["Un utilisateur avec cette adresse email existe déjà."]},
+        )
+        self.assertEqual(User.objects.count(), 1)
+
+    @mock.patch("api_alpha.endpoints.auth.create_user.validate_captcha")
     def test_malformed_email_is_rejected(self, mock_validate_captcha):
         """
         Input: signups whose email is not an address ("juju", "julie@", "julie b@exemple.com",
