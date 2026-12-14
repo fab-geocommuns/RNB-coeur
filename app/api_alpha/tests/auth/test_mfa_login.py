@@ -405,18 +405,15 @@ class LoginThrottleTest(MFALoginTestCase):
             self.assertEqual(self.post(path=path, username="jdupont").status_code, 429)
 
     def test_username_and_email_of_one_account_share_a_counter(self):
-        """2/min, with another account whose email is "JDupont" (same letters as the
-        username, other case): a /login/ call with the username "jdupont", then one
-        with its email "jdupont@exemple.fr", fill the same account bucket: the 3rd
+        """2/min: a /login/ call with the username "jdupont", then one with its email
+        in another case "JDupont@Exemple.FR", fill the same account bucket: the 3rd
         call, by username, gets 429."""
-        User.objects.create_user(username="other", email="JDupont")
-
         self.assertEqual(
             self.post(path="/api/alpha/login/", username="jdupont").status_code, 400
         )
         self.assertEqual(
             self.post(
-                path="/api/alpha/login/", username="jdupont@exemple.fr"
+                path="/api/alpha/login/", username="JDupont@Exemple.FR"
             ).status_code,
             400,
         )

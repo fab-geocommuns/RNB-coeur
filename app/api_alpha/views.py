@@ -977,7 +977,7 @@ class RequestPasswordReset(APIView):
             return JsonResponse({"error": "L'adresse email est requise"}, status=400)
 
         try:
-            user = User.objects.get(email=email)
+            user = User.objects.get(email__iexact=email)
         except User.DoesNotExist:
             # We do not want someone to know if an email is in the database or not:
             # even if the user does not exist, we still return a 204 status code
@@ -992,8 +992,8 @@ class RequestPasswordReset(APIView):
         # We also need the user id in base 64
         user_id_b64 = get_user_id_b64(user)
 
-        # Build the email to send
-        email = build_reset_password_email(token, user_id_b64, email)
+        # Send to the stored address: the submitted one may differ in case
+        email = build_reset_password_email(token, user_id_b64, user.email)
 
         # Send the email
         # Might do: use a queue to send the email instead of a synchronous call
