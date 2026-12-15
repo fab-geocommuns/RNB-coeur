@@ -1508,15 +1508,17 @@ class ADSEndpointsWithAuthTest(APITestCase):
 
     def test_ads_token_email_errors(self):
         """
-        Input: one batch with (a) an email shared by two accounts in different case,
-        (b) the email of a deactivated account, (c) a new email sent twice in different
-        case, plus a valid known account (marie).
+        Input: one batch with (a) an email matching two accounts, one of them spelled
+        with the Kelvin sign, (b) the email of a deactivated account, (c) a new email
+        sent twice in different case, plus a valid known account (marie).
         Expected: 400 with ambiguous_emails, inactive_emails and duplicate_emails (emails
         as sent, sorted); nothing written: no new user, marie not in the ADS group, her
         org codes unchanged.
         """
-        self._existing_account(username="twin1", email="twin@agglo.fr")
-        self._existing_account(username="twin2", email="Twin@Agglo.fr")
+        self._existing_account(username="kim1", email="kim@agglo.fr")
+        # Lowercased to "k" but has no other uppercase: still two accounts for an email
+        # unique on UPPER(email).
+        self._existing_account(username="kim2", email="\N{KELVIN SIGN}im@agglo.fr")
         self._existing_account(username="gone", email="gone@agglo.fr", is_active=False)
         org = Organization.objects.create(name="Agglo", managed_cities=["33118"])
         marie = self._existing_account(
@@ -1526,7 +1528,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
 
         r = self._post_ads_users(
             [
-                {**self._ads_user(username="twin"), "email": "twin@agglo.fr"},
+                {**self._ads_user(username="kim"), "email": "kim@agglo.fr"},
                 {**self._ads_user(username="gone2"), "email": "gone@agglo.fr"},
                 {**self._ads_user(username="new1"), "email": "new@agglo.fr"},
                 {**self._ads_user(username="new2"), "email": "New@Agglo.fr"},
@@ -1539,7 +1541,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
             r.json(),
             {
                 "errors": {
-                    "ambiguous_emails": ["twin@agglo.fr"],
+                    "ambiguous_emails": ["kim@agglo.fr"],
                     "inactive_emails": ["gone@agglo.fr"],
                     "duplicate_emails": ["New@Agglo.fr", "new@agglo.fr"],
                 }
