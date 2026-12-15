@@ -527,6 +527,20 @@ class UnmirroredSandboxAccountTest(APITestCase):
         encoded = base64.b64encode(email.encode("utf-8")).decode("utf-8")
         return f"/api/alpha/auth/users/{encoded}/token"
 
+    def test_sandbox_finds_the_account_by_email_in_another_case(self):
+        """
+        Input: the sandbox account has the email "mirrored@example.test"; its token is
+        requested with "Mirrored@Example.test".
+        Expected: 200 and the account's token.
+        """
+        with self.settings(ENVIRONMENT="sandbox", SANDBOX_SECRET_TOKEN="right_token"):
+            response = self.client.get(
+                self._sandbox_token_url("Mirrored@Example.test"),
+                HTTP_AUTHORIZATION="Bearer right_token",
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["token"], self.token.key)
+
     def test_sandbox_answers_404_for_an_unknown_user(self):
         """Asking the sandbox for the token of a user it does not have returns
         404, not a 500 from an unhandled DoesNotExist."""

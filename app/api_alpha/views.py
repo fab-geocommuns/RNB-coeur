@@ -869,7 +869,7 @@ class GetUserToken(APIView):
         user_email = urlsafe_base64_decode(user_email_b64).decode()
         # A production account that was never mirrored here is a "not found",
         # not a server error: production turns it into a reported gap.
-        user = get_object_or_404(User, email=user_email)
+        user = get_object_or_404(User, email__iexact=user_email)
         try:
             token = Token.objects.get(user=user)
         except Token.DoesNotExist:
