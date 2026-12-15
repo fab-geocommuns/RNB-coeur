@@ -77,17 +77,18 @@ def link_user_to_organization(user: User) -> None:
         org = matching_organizations[0]
 
         # We check if we can update empty `siren` or empty `email_domain` on the org, using user info
-        org_has_changed = False
+        changed_fields = []
         if not org.siren and user_siren:
             org.siren = user_siren
-            org_has_changed = True
+            changed_fields.append("siren")
 
         if not org.email_domain:
             org.email_domain = user_email_domain
-            org_has_changed = True
+            changed_fields.append("email_domain")
 
-        if org_has_changed:
-            org.save()
+        if changed_fields:
+            # Only these fields: an ADS token batch may have just added managed cities.
+            org.save(update_fields=[*changed_fields, "updated_at"])
 
     elif len(matching_organizations) == 2:
 

@@ -311,6 +311,29 @@ class LinkUserOrgEnrichmentTest(TestCase):
         self.assertTrue(self._user_in_org(user, org))
         self.assertEqual(org.email_domain, "dinum.fr")
 
+    def test_enrichment_keeps_cities_added_meanwhile(self):
+        """Input: an org with the user's SIREN, no email domain and 33118; 38185 is
+        added to it between its read and its enrichment.
+        Expected: the org adopts the email domain and keeps both cities."""
+        org = Organization.objects.create(
+            name="DINUM", siren="130025265", managed_cities=["33118"]
+        )
+        user = self._make_user()
+        real_save = Organization.save
+
+        def save_after_city_added(self, **kwargs):
+            Organization.objects.filter(pk=self.pk).update(
+                managed_cities=["33118", "38185"]
+            )
+            real_save(self, **kwargs)
+
+        with mock.patch.object(Organization, "save", save_after_city_added):
+            link_user_to_organization(user)
+
+        org.refresh_from_db()
+        self.assertEqual(org.email_domain, "dinum.fr")
+        self.assertEqual(org.managed_cities, ["33118", "38185"])
+
     def test_single_complete_candidate_unchanged(self):
         """Single candidate already carrying both the right siren and email_domain: user
         is linked and nothing on the org changes."""
