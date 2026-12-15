@@ -1,6 +1,6 @@
-import private_captcha
 from api_alpha.exceptions import BadRequest
 from api_alpha.serializers.serializers import UserSerializer
+from api_alpha.utils.captcha import is_captcha_valid
 from api_alpha.utils.sandbox_client import has_sandbox_secret
 from batid.services.sandbox import mirror_user_to_sandbox
 from django.conf import settings
@@ -11,22 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 
-def is_captcha_valid(captcha_solution: str) -> bool:
-    if (
-        settings.PRIVATE_CAPTCHA_API_KEY is None
-        or settings.PRIVATE_CAPTCHA_SITEKEY is None
-    ):
-        raise AssertionError(
-            "PRIVATE_CAPTCHA_API_KEY or PRIVATE_CAPTCHA_SITEKEY is not set but ENABLE_CAPTCHA is True. Please check your settings."
-        )
-    client = private_captcha.Client(api_key=settings.PRIVATE_CAPTCHA_API_KEY)
-    result = client.verify(
-        solution=captcha_solution, sitekey=settings.PRIVATE_CAPTCHA_SITEKEY
-    )
-    return result.ok()
-
-
-def validate_captcha(captcha_solution: str) -> None:
+def validate_captcha(captcha_solution: object) -> None:
     if not settings.ENABLE_CAPTCHA:
         return
 
