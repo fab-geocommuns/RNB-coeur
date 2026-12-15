@@ -2,7 +2,18 @@ from batid.models import Organization, UserProfile
 from batid.services.insee_siren import extract_org_name, fetch_siren_data
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.db import connection
 from django.db.models import Q
+
+
+def lock_organization_memberships() -> None:
+    """Serialize, until the end of the current transaction, the ADS token batches and the
+    Django Admin writes: they lock the same users, profiles and organizations in
+    different orders and would deadlock."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s))", ["organization_memberships"]
+        )
 
 
 def _set_user_org(user: User, org: Organization) -> None:

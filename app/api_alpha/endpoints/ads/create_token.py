@@ -3,9 +3,10 @@ from collections import Counter, defaultdict
 from typing import Any
 
 from batid.models import City, Organization, UserProfile
+from batid.services.organization import lock_organization_memberships
 from batid.utils.constants import ADS_GROUP_NAME
 from django.contrib.auth.models import Group, User
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.db.models.functions import Lower
 from django.http import HttpResponse, JsonResponse
@@ -41,11 +42,15 @@ class _BatchRejected(Exception):
 
 
 def _accounts_by_email(ads_users: list[dict]) -> dict[str, list[User]]:
-    """Map each email of the batch, lowercased, to the accounts using it."""
+    """Map each email of the batch, lowercased, to the accounts using it, locked until commit."""
     emails = {ads_user["email"].lower() for ads_user in ads_users}
     accounts: dict[str, list[User]] = defaultdict(list)
-    for user in User.objects.annotate(email_lower=Lower("email")).filter(
-        email_lower__in=emails
+    # Locked: a deactivation or an email change waits for the batch that checked the account.
+    for user in (
+        User.objects.select_for_update(no_key=True)
+        .annotate(email_lower=Lower("email"))
+        .filter(email_lower__in=emails)
+        .order_by("id")
     ):
         accounts[user.email_lower].append(user)
     return accounts
@@ -181,9 +186,10 @@ def _create_ads_user(ads_user: dict) -> dict:
 
 def _add_managed_cities(*, organization: Organization, codes: list[str]) -> list[str]:
     """Append the codes the organization does not manage yet, in request order; return them."""
-    # Locked re-read: an earlier entry of the batch or Django Admin may have changed the codes.
+    # Locked re-read: an earlier entry of the batch may have changed the codes. no_key: a
+    # ProConnect login linking a profile to this organization would otherwise deadlock.
     current = (
-        Organization.objects.select_for_update()
+        Organization.objects.select_for_update(no_key=True)
         .values_list("managed_cities", flat=True)
         .get(pk=organization.pk)
     ) or []
@@ -201,7 +207,7 @@ def _grant_ads_to_account(*, user: User, ads_user: dict) -> dict:
     group, _ = Group.objects.get_or_create(name=ADS_GROUP_NAME)
     user.groups.add(group)
 
-    # Locked: a ProConnect relink or a Django Admin merge of its organization waits for the batch.
+    # Locked: a ProConnect relink waits for the batch.
     profile, _ = UserProfile.objects.select_for_update().get_or_create(user=user)
     if profile.organization is None:
         organization = _organization_named(
@@ -229,12 +235,8 @@ def _grant_ads_to_account(*, user: User, ads_user: dict) -> dict:
 @transaction.atomic
 def _apply_batch(ads_users: list[dict]) -> tuple[list[dict], list[dict]]:
     """Check the batch, grant ADS to the accounts matched by email, create the others; all or nothing."""
-    # One batch at a time: concurrent batches could create the same email or organization name
-    # twice, or lock the same organizations in opposite orders.
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT pg_advisory_xact_lock(hashtext(%s))", ["ads_token_batch"]
-        )
+    # Also one batch at a time: two could create the same email or organization name twice.
+    lock_organization_memberships()
     # Checked on the same read as the writes: an account a signup created after the request
     # started is checked too.
     accounts = _accounts_by_email(ads_users)

@@ -9,6 +9,7 @@ from batid.models import (
     UserProfile,
 )
 from batid.services import mfa
+from batid.services.organization import lock_organization_memberships
 from batid.services.tchap import TchapLevel, notify_tech_or_log
 from batid.views import (
     export_ads,
@@ -42,7 +43,25 @@ def _parse_managed_cities(raw):
     return cities or None
 
 
-class OrganizationAdmin(admin.ModelAdmin):
+class MembershipLockMixin:
+    """Make the writes of a Django Admin page wait for a running ADS token batch."""
+
+    def save_model(self, request, obj, form, change):
+        lock_organization_memberships()
+        super().save_model(request, obj, form, change)
+
+    def delete_model(self, request, obj):
+        lock_organization_memberships()
+        super().delete_model(request, obj)
+
+    # Unlike the two others, not called inside a transaction by Django.
+    @transaction.atomic
+    def delete_queryset(self, request, queryset):
+        lock_organization_memberships()
+        super().delete_queryset(request, queryset)
+
+
+class OrganizationAdmin(MembershipLockMixin, admin.ModelAdmin):
     list_display = ("name", "siren", "email_domain", "get_user_count", "managed_cities")
     search_fields = ("name", "siren", "email_domain")
     change_form_template = "admin/batid/organization/change_form.html"
@@ -102,6 +121,7 @@ class OrganizationAdmin(admin.ModelAdmin):
         ):
             absorbed_name = absorbed.name
             with transaction.atomic():
+                lock_organization_memberships()
                 # Move profiles before deleting the absorbed org, otherwise
                 # on_delete=SET_NULL would null them out.
                 moved = UserProfile.objects.filter(organization=absorbed).update(
@@ -293,7 +313,7 @@ class UserProfileAdmin(admin.ModelAdmin):
 admin.site.register(UserProfile, UserProfileAdmin)
 
 
-class CustomUserAdmin(BaseUserAdmin):
+class CustomUserAdmin(MembershipLockMixin, BaseUserAdmin):
     inlines = (UserProfileInline,)
     list_display = [*BaseUserAdmin.list_display, "get_organization_name"]  # type: ignore[misc]
     actions = ["reset_mfa"]

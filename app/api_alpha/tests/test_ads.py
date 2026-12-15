@@ -5,12 +5,21 @@ from typing import Any
 from unittest import mock
 
 from api_alpha.endpoints.ads import create_token
-from batid.models import ADS, Building, BuildingADS, Organization, UserProfile
+from batid.models import (
+    ADS,
+    Building,
+    BuildingADS,
+    Organization,
+    ProConnectIdentity,
+    UserProfile,
+)
+from batid.services.organization import link_user_to_organization
 from batid.tests.helpers import (
     create_cenac,
     create_from_geojson_feature,
     create_grenoble,
     create_paris,
+    login_with_otp,
 )
 from batid.utils.auth import make_random_password
 from batid.utils.constants import ADS_GROUP_NAME
@@ -18,8 +27,9 @@ from django.conf import settings
 from django.contrib.auth.models import Group, Permission, User
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.gis.geos import GEOSGeometry
-from django.db import connection, transaction
+from django.db import connection
 from django.test import TransactionTestCase
+from django.urls import reverse
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
@@ -1332,6 +1342,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
         marie = self._existing_account(
             username="marie.agglo", email="Marie.Dupont@Agglo.fr", organization=agglo
         )
+        marie_token = Token.objects.get(user=marie).key
         user_count = User.objects.count()
 
         r = self._post_ads_users(
@@ -1346,7 +1357,6 @@ class ADSEndpointsWithAuthTest(APITestCase):
         )
 
         self.assertEqual(r.status_code, 200)
-        marie_token = Token.objects.get(user=marie).key
         self.assertEqual(
             r.json(),
             {
@@ -1402,7 +1412,8 @@ class ADSEndpointsWithAuthTest(APITestCase):
         Input: account whose org manages ["38185", "33118"]; posts its email with
         ["33118", "75056", "75056"], then the same batch again.
         Expected: first call adds only ["75056"] and the org stores
-        ["38185", "33118", "75056"]; second call adds [], org unchanged, same token.
+        ["38185", "33118", "75056"]; second call adds [], org unchanged; both return the
+        token the account had before.
         """
         org = Organization.objects.create(
             name="Agglo", managed_cities=["38185", "33118"]
@@ -1410,6 +1421,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
         account = self._existing_account(
             username="marie.agglo", email="marie@agglo.fr", organization=org
         )
+        token = Token.objects.get(user=account).key
         batch = [
             {
                 "username": "marie@agglo.fr",
@@ -1430,7 +1442,6 @@ class ADSEndpointsWithAuthTest(APITestCase):
         self.assertEqual(second.json()["updated_users"][0]["added_managed_cities"], [])
         org.refresh_from_db()
         self.assertEqual(org.managed_cities, ["38185", "33118", "75056"])
-        token = Token.objects.get(user=account).key
         self.assertEqual(first.json()["updated_users"][0]["token"], token)
         self.assertEqual(second.json()["updated_users"][0]["token"], token)
 
@@ -2012,7 +2023,7 @@ class AdsTokenConcurrencyTest(TransactionTestCase):
 
     def _race(self, *, pause_before: str, call: int, first, second):
         """Run first until its call-th call of create_token.<pause_before>, then second;
-        release first once second waits on a lock held by first, or after 10 s.
+        release first once second waits on a lock held by first or is over, or after 10 s.
         Return each thread's result or exception, and whether second waited on first."""
         paused = threading.Event()
         release = threading.Event()
@@ -2064,7 +2075,11 @@ class AdsTokenConcurrencyTest(TransactionTestCase):
                 if paused.wait(10):
                     second_thread.start()
                     deadline = time.monotonic() + 10
-                    while not waited and time.monotonic() < deadline:
+                    while (
+                        not waited
+                        and second_thread.is_alive()
+                        and time.monotonic() < deadline
+                    ):
                         waited = second_waits_on_first()
                         time.sleep(0.05)
             finally:
@@ -2139,23 +2154,11 @@ class AdsTokenConcurrencyTest(TransactionTestCase):
         for username, organization in (("a", x), ("b", y), ("c", y), ("d", x)):
             self._account(username=username, organization=organization)
 
-        def batch(*usernames):
-            return lambda: create_token._apply_batch(
-                [
-                    self._entry(
-                        username=username,
-                        email=f"{username}@agglo.fr",
-                        organization_name="Ignored",
-                    )
-                    for username in usernames
-                ]
-            )
-
         outcomes, waited = self._race(
             pause_before="_add_managed_cities",
             call=2,
-            first=batch("a", "b"),
-            second=batch("c", "d"),
+            first=self._grant("a", "b"),
+            second=self._grant("c", "d"),
         )
 
         self.assertTrue(waited)
@@ -2204,37 +2207,187 @@ class AdsTokenConcurrencyTest(TransactionTestCase):
         )
         self.assertEqual(Organization.objects.filter(name="Agglo").count(), 1)
 
+    def _grant(self, *usernames):
+        """Batch granting ADS to these accounts, in this order."""
+        return lambda: create_token._apply_batch(
+            [
+                self._entry(
+                    username=username,
+                    email=f"{username}@agglo.fr",
+                    organization_name="Ignored",
+                )
+                for username in usernames
+            ]
+        )
+
+    def _login_to_django_admin(self):
+        superuser = User.objects.create_superuser(
+            username="root", email="root@rnb.fr", password="pw"
+        )
+        login_with_otp(client=self.client, user=superuser)
+
     def test_organization_merged_during_grant(self):
         """
-        Input: an account in organization X; a batch grants it ADS and is paused before
-        extending X; meanwhile the Django Admin merge moves X's profiles to Y and deletes
-        X.
-        Expected: the merge waits on the batch; the batch succeeds and reports X.
+        Input: marie in organization Y, paul in X; a batch grants ADS to both and is
+        paused before paul; meanwhile X is merged into Y in Django Admin.
+        Expected: the merge waits on the batch, then both succeed (no deadlock): the batch
+        reports X for paul, the merge moves paul to Y and deletes X.
         """
         x = Organization.objects.create(name="X")
         y = Organization.objects.create(name="Y")
-        self._account(username="marie", organization=x)
+        self._account(username="marie", organization=y)
+        paul = self._account(username="paul", organization=x)
+        self._login_to_django_admin()
 
-        def merge_x_into_y():
-            with transaction.atomic():
-                UserProfile.objects.filter(organization=x).update(organization=y)
-                x.delete()
+        outcomes, waited = self._race(
+            pause_before="_grant_ads_to_account",
+            call=2,
+            first=self._grant("marie", "paul"),
+            second=lambda: self.client.post(
+                reverse("admin:batid_organization_merge", args=[y.pk]),
+                {"absorbed": x.pk, "confirm": "1", "name": "Y"},
+            ).status_code,
+        )
+
+        self.assertTrue(waited)
+        self.assertIsInstance(outcomes["first"], tuple, outcomes["first"])
+        self.assertEqual(outcomes["first"][1][1]["organization_name"], "X")
+        self.assertEqual(outcomes["second"], 302)
+        self.assertEqual(UserProfile.objects.get(user=paul).organization, y)
+        self.assertFalse(Organization.objects.filter(pk=x.pk).exists())
+
+    def test_django_admin_writes_during_grant(self):
+        """
+        Input: marie and paul, created in this order, each in an organization; a batch
+        grants ADS to paul then marie and is paused before marie; meanwhile Django Admin
+        saves marie's organization with their email domain, deletes both organizations
+        from the list, or deletes marie.
+        Expected: each write waits on the batch, then both succeed (no deadlock).
+        """
+        self._login_to_django_admin()
+
+        def save(marie):
+            organization = marie.profile.organization
+            return (
+                reverse("admin:batid_organization_change", args=[organization.pk]),
+                {"name": organization.name, "email_domain": "agglo.fr"},
+            )
+
+        def delete_from_list(marie):
+            return (
+                reverse("admin:batid_organization_changelist"),
+                {
+                    "action": "delete_selected",
+                    "_selected_action": list(
+                        Organization.objects.values_list("pk", flat=True)
+                    ),
+                    "post": "yes",
+                },
+            )
+
+        def delete_account(marie):
+            return reverse("admin:auth_user_delete", args=[marie.pk]), {"post": "yes"}
+
+        for write in (save, delete_from_list, delete_account):
+            with self.subTest(write=write.__name__):
+                User.objects.filter(email__endswith="@agglo.fr").delete()
+                Organization.objects.all().delete()
+                x, y = [Organization.objects.create(name=name) for name in "XY"]
+                marie = self._account(username="marie", organization=x)
+                self._account(username="paul", organization=y)
+                url, data = write(marie)
+
+                outcomes, waited = self._race(
+                    pause_before="_grant_ads_to_account",
+                    call=2,
+                    first=self._grant("paul", "marie"),
+                    second=lambda: self.client.post(url, data).status_code,
+                )
+
+                self.assertTrue(waited)
+                self.assertIsInstance(outcomes["first"], tuple, outcomes["first"])
+                self.assertEqual(outcomes["second"], 302)
+
+    def _proconnect_account(self, *, username, organization, siren):
+        """Account of this organization whose next ProConnect login links it to this SIREN."""
+        user = self._account(username=username, organization=organization)
+        ProConnectIdentity.objects.create(
+            user=user, sub=username, siret=f"{siren}00013"
+        )
+        return user
+
+    def test_proconnect_relink_of_account_being_granted(self):
+        """
+        Input: marie in organization X, whose ProConnect SIREN is the one of Y; a batch
+        grants her ADS and is paused before extending X; meanwhile she logs in.
+        Expected: the relink waits on the batch, which reports X; she ends in Y.
+        """
+        x = Organization.objects.create(name="X")
+        y = Organization.objects.create(
+            name="Y", siren="130025265", email_domain="y.fr"
+        )
+        marie = self._proconnect_account(
+            username="marie", organization=x, siren="130025265"
+        )
 
         outcomes, waited = self._race(
             pause_before="_add_managed_cities",
             call=1,
-            first=lambda: create_token._apply_batch(
-                [
-                    self._entry(
-                        username="marie",
-                        email="marie@agglo.fr",
-                        organization_name="Ignored",
-                    )
-                ]
-            ),
-            second=merge_x_into_y,
+            first=self._grant("marie"),
+            second=lambda: link_user_to_organization(marie),
         )
 
         self.assertTrue(waited)
         self.assertIsInstance(outcomes["first"], tuple, outcomes["first"])
         self.assertEqual(outcomes["first"][1][0]["organization_name"], "X")
+        self.assertIsNone(outcomes["second"])
+        self.assertEqual(UserProfile.objects.get(user=marie).organization, y)
+
+    def test_proconnect_relink_to_organization_being_extended(self):
+        """
+        Input: paul in organization Y, marie in X, whose ProConnect SIREN is the one of Y;
+        a batch grants ADS to paul then marie and is paused before marie, Y locked;
+        meanwhile marie logs in.
+        Expected: the relink to Y does not wait on the batch, and both succeed (no
+        deadlock); the batch reports Y for marie.
+        """
+        x = Organization.objects.create(name="X")
+        y = Organization.objects.create(
+            name="Y", siren="130025265", email_domain="y.fr"
+        )
+        self._account(username="paul", organization=y)
+        marie = self._proconnect_account(
+            username="marie", organization=x, siren="130025265"
+        )
+
+        outcomes, waited = self._race(
+            pause_before="_grant_ads_to_account",
+            call=2,
+            first=self._grant("paul", "marie"),
+            second=lambda: link_user_to_organization(marie),
+        )
+
+        self.assertFalse(waited)
+        self.assertIsInstance(outcomes["first"], tuple, outcomes["first"])
+        self.assertEqual(outcomes["first"][1][1]["organization_name"], "Y")
+        self.assertIsNone(outcomes["second"])
+
+    def test_account_deactivated_after_check(self):
+        """
+        Input: an account read by a batch paused before its checks; meanwhile the account
+        is deactivated.
+        Expected: the deactivation waits on the batch, which grants ADS to an account still
+        active.
+        """
+        marie = self._account(username="marie")
+
+        outcomes, waited = self._race(
+            pause_before="_batch_errors",
+            call=1,
+            first=self._grant("marie"),
+            second=lambda: User.objects.filter(pk=marie.pk).update(is_active=False),
+        )
+
+        self.assertTrue(waited)
+        self.assertIsInstance(outcomes["first"], tuple, outcomes["first"])
+        self.assertEqual(outcomes["second"], 1)
