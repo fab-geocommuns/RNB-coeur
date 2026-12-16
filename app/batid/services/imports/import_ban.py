@@ -420,10 +420,10 @@ class _BanRowsImporter:
             querysets.append(Address.objects.filter(ban_id__in=reliable_ban_ids))
         for queryset in querysets:
             # Only the BAN ID of the details is read (see _set_ban_id)
-            for address in queryset.defer("ban_update_details").annotate(
+            for loaded in queryset.defer("ban_update_details").annotate(
                 pending_ban_id=KT("ban_update_details__ban_id")
             ):
-                addresses.setdefault(address.internal_id, address)
+                addresses.setdefault(loaded.internal_id, loaded)
 
         self._by_ban_id: dict[str, Address] = {}
         self._by_upper_key: dict[str, list[Address]] = defaultdict(list)
