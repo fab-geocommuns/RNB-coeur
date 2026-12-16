@@ -18,6 +18,7 @@ from celery import Signature
 from django.contrib.gis.geos import Point
 from django.core.cache import cache
 from django.db import transaction
+from django.db.models.fields.json import KT
 from django.db.models.functions import Upper
 from django.db.models.lookups import In
 
@@ -133,12 +134,13 @@ def import_ban_addresses(
     ID is ignored. Each row is handled by one of these rules:
     - A: an address holds its reliable BAN ID. Its interop key and fields are
       aligned on the row, unless the key is held by another address
-      ("ambiguous"). A successful comparison not applied yet is marked as done
-      (see _BanRowsImporter._supersede_comparison).
+      ("ambiguous"). A successful comparison or geocoding not applied yet is
+      marked as done (see _BanRowsImporter._supersede_pending_ban_update).
     - B: else, an address holds its interop key (case-insensitive). Only the
       BAN ID is set, if the row has a reliable one, if the address position
       matches the row (see matches_ban_row) and if the current BAN ID of the
-      address is absent from the whole file. The fields are not updated.
+      address is absent from the whole file. The fields are not updated. A
+      pending comparison or geocoding holding another BAN ID is marked as done.
     - C: else, the address is created with the reliable BAN ID if any.
     In rules A and B, a key differing from the row one only by its case is
     lowercased ("key_lowercased"), unless another address holds the row key
@@ -268,17 +270,26 @@ def _check_file_not_truncated(dpt: str, rows_count: int) -> None:
 
 
 def _row_ban_id(row: dict) -> Optional[str]:
-    """The BAN ID of the row, lowercased. An invalid one is ignored."""
-    ban_id = (row.get("id_ban_adresse") or "").strip().lower()
+    """The BAN ID of the row, in the canonical form of the addresses index. An
+    invalid one is ignored."""
+    ban_id = (row.get("id_ban_adresse") or "").strip()
     if not ban_id:
         return None
 
-    try:
-        uuid.UUID(ban_id)
-    except ValueError:
+    canonical = _canonical_ban_id(ban_id)
+    if canonical is None:
         logger.warning(f"Invalid BAN ID {ban_id} ignored, row {row['id']}")
+    return canonical
+
+
+def _canonical_ban_id(ban_id: str) -> Optional[str]:
+    """The lowercased, hyphenated form of a BAN ID, as str(Address.ban_id)
+    gives it, or None if it is not a UUID. Two spellings of the same UUID
+    (with or without hyphens, any case) give the same value."""
+    try:
+        return str(uuid.UUID(ban_id.strip()))
+    except ValueError:
         return None
-    return ban_id
 
 
 def _reliable_ban_id(row: dict, reliable_cities: dict) -> Optional[str]:
@@ -379,8 +390,8 @@ class _BanRowsImporter:
         self._ban_id_updated: dict[int, Address] = {}
         self._fields_updated: dict[int, Address] = {}
         self._created: list[Address] = []
-        # internal_id of the addresses whose pending comparison is superseded
-        self._comparisons_superseded: list[int] = []
+        # internal_id of the addresses whose pending BAN update is superseded
+        self._pending_updates_superseded: list[int] = []
 
         for row in rows:
             self._row_counted = False
@@ -408,7 +419,10 @@ class _BanRowsImporter:
         if reliable_ban_ids:
             querysets.append(Address.objects.filter(ban_id__in=reliable_ban_ids))
         for queryset in querysets:
-            for address in queryset.defer("ban_update_details"):
+            # Only the BAN ID of the details is read (see _set_ban_id)
+            for address in queryset.defer("ban_update_details").annotate(
+                pending_ban_id=KT("ban_update_details__ban_id")
+            ):
                 addresses.setdefault(address.internal_id, address)
 
         self._by_ban_id: dict[str, Address] = {}
@@ -457,7 +471,7 @@ class _BanRowsImporter:
 
             self._change_key(address, key)
 
-        self._supersede_comparison(address)
+        self._supersede_pending_ban_update(address)
         if self._align_fields(address, row):
             self._count("fields_updated")
 
@@ -515,6 +529,12 @@ class _BanRowsImporter:
         self._by_ban_id[ban_id] = address
         self._mark_updated(self._ban_id_updated, address)
 
+        # One holding the same BAN ID, or none, still applies: it updates the
+        # fields that rule B leaves as is
+        pending_ban_id = _canonical_ban_id(getattr(address, "pending_ban_id", "") or "")
+        if pending_ban_id and pending_ban_id != ban_id:
+            self._supersede_pending_ban_update(address)
+
     def _create(self, row: dict, ban_id: Optional[str]) -> None:
         """Rule C"""
         address = Address(
@@ -563,22 +583,26 @@ class _BanRowsImporter:
             self._mark_updated(self._fields_updated, address)
         return changed
 
-    def _supersede_comparison(self, address: Address) -> None:
-        """A successful comparison not applied yet holds the BAN address of an
-        older file. Applied after rule A by update_addresses_from_ban_comparison,
-        it would restore old values, or a key taken meanwhile by another
-        address. The address, now aligned on the file, is marked as done."""
+    def _supersede_pending_ban_update(self, address: Address) -> None:
+        """A successful comparison or geocoding not applied yet holds the BAN
+        address of an older file. Applied after this import, it would restore
+        old values, a key or a BAN ID taken meanwhile by another address, or
+        replace the address with itself in its buildings. The address is marked
+        as done."""
         # Imported here: update_addresses_ban imports this module
-        from batid.services.imports.update_addresses_ban import COMPARISON_SUCCESS
+        from batid.services.imports.update_addresses_ban import (
+            COMPARISON_SUCCESS,
+            GEOCODING_SUCCESS,
+        )
 
         if (
-            address.ban_update_flag != COMPARISON_SUCCESS
+            address.ban_update_flag not in (COMPARISON_SUCCESS, GEOCODING_SUCCESS)
             or address.ban_update_done is True
         ):
             return
         address.ban_update_done = True
         if address.internal_id is not None:
-            self._comparisons_superseded.append(address.internal_id)
+            self._pending_updates_superseded.append(address.internal_id)
 
     def _mark_updated(self, updated: dict[int, Address], address: Address) -> None:
         # An address created in this batch is written as is by bulk_create
@@ -613,10 +637,10 @@ class _BanRowsImporter:
                 )
 
             # Same transaction as the key changes: a key freed here can not be
-            # restored by a pending comparison
-            if self._comparisons_superseded:
+            # restored by a pending BAN update
+            if self._pending_updates_superseded:
                 Address.objects.filter(
-                    internal_id__in=self._comparisons_superseded
+                    internal_id__in=self._pending_updates_superseded
                 ).update(ban_update_done=True)
 
             # ignore_conflicts: an address created meanwhile by another process
