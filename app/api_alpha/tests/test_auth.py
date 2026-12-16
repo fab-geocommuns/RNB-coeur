@@ -50,6 +50,17 @@ class ADSEnpointsNoAuthTest(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["token"], self.token)
 
+    def test_correct_creds_with_email_in_another_case(self):
+        """
+        Input: login with "BILL@Bill.com" for the account whose email is
+        "bill@bill.com", with the right password.
+        Expected: 200 and the account's token.
+        """
+        data = {"username": "BILL@Bill.com", "password": self.password}
+        response = self.client.post("/api/alpha/login/", data)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["token"], self.token)
+
     def test_wrong_creds(self):
         data = {"username": "wrong", "password": "wrong"}
         response = self.client.post("/api/alpha/login/", data)
@@ -142,6 +153,25 @@ class ForgottenPassword(APITestCase):
 
         # We still return 204 to avoid leaking information
         self.assertEqual(response.status_code, 204)
+
+    @mock.patch("api_alpha.views.build_reset_password_email")
+    def test_trigger_process_email_in_another_case(self, mock_build_email):
+        """
+        Input: an account with the email "someone@random.com"; reset requested with
+        "SomeOne@Random.com".
+        Expected: 204, the reset email is built once, for the stored address
+        "someone@random.com", and sent.
+        """
+        mock_email = mock.Mock()
+        mock_build_email.return_value = mock_email
+
+        data = {"email": "SomeOne@Random.com"}
+        response = self.client.post("/api/alpha/auth/reset_password/", data)
+
+        self.assertEqual(response.status_code, 204)
+        mock_build_email.assert_called_once()
+        self.assertEqual(mock_build_email.call_args.args[2], "someone@random.com")
+        mock_email.send.assert_called_once()
 
     def test_trigger_process_no_email(self):
         data = {}
@@ -496,6 +526,20 @@ class UnmirroredSandboxAccountTest(APITestCase):
     def _sandbox_token_url(self, email):
         encoded = base64.b64encode(email.encode("utf-8")).decode("utf-8")
         return f"/api/alpha/auth/users/{encoded}/token"
+
+    def test_sandbox_finds_the_account_by_email_in_another_case(self):
+        """
+        Input: the sandbox account has the email "mirrored@example.test"; its token is
+        requested with "Mirrored@Example.test".
+        Expected: 200 and the account's token.
+        """
+        with self.settings(ENVIRONMENT="sandbox", SANDBOX_SECRET_TOKEN="right_token"):
+            response = self.client.get(
+                self._sandbox_token_url("Mirrored@Example.test"),
+                HTTP_AUTHORIZATION="Bearer right_token",
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["token"], self.token.key)
 
     def test_sandbox_answers_404_for_an_unknown_user(self):
         """Asking the sandbox for the token of a user it does not have returns

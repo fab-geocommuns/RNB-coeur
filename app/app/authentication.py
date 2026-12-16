@@ -14,7 +14,9 @@ class UsernameOrEmailBackend(ModelBackend):
         if username is None or password is None:
             return None
         try:
-            user = UserModel.objects.get(Q(username=username) | Q(email=username))
+            user = UserModel.objects.get(
+                Q(username=username) | Q(email__iexact=username)
+            )
         except UserModel.DoesNotExist:
             UserModel().set_password(password)
             return None

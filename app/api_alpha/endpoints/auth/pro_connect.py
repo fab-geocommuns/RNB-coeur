@@ -265,7 +265,7 @@ def get_or_create_user_from_pro_connect(userinfo, id_token):
 
     # Step 2: Known email — link Pro Connect identity
     try:
-        user = User.objects.get(email=email)
+        user = User.objects.get(email__iexact=email)
         if hasattr(user, "pro_connect"):
             raise ValueError(
                 f"User {email} already has a Pro Connect identity with a different sub"
