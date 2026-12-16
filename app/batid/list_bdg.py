@@ -1,4 +1,4 @@
-from typing import Iterable, TypeVar
+from typing import Any, Iterable, TypeVar
 from uuid import UUID
 
 from batid.models import Address, Building, BuildingAddressesInternalIdReadOnly, City
@@ -213,7 +213,7 @@ def attach_plots(buildings: Iterable[Building]) -> None:
     plots_by_bdg: dict[int, list[dict]] = {}
     if shapes:
         extents = [shape.extent for shape in shapes]
-        params = {
+        params: dict[str, Any] = {
             "ids": [bdg.id for bdg in buildings],
             "xmin": min(e[0] for e in extents),
             "ymin": min(e[1] for e in extents),

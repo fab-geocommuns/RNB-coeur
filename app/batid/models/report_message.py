@@ -26,7 +26,7 @@ class ReportMessage(models.Model):
         related_name="report_messages",
     )
 
-    created_by_email: models.EmailField = models.EmailField(null=True, blank=True)
+    created_by_email = models.EmailField(null=True, blank=True)
 
     text: models.TextField = models.TextField(default=None, null=False, blank=False)
 

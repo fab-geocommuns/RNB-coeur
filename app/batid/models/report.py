@@ -55,7 +55,7 @@ class Report(models.Model):
         related_name="opened_reports",
     )
 
-    created_by_email: models.EmailField = models.EmailField(null=True, blank=True)
+    created_by_email = models.EmailField(null=True, blank=True)
 
     closed_by_user: models.ForeignKey[User | None, User] = models.ForeignKey(  # type: ignore
         User,
@@ -65,7 +65,7 @@ class Report(models.Model):
         related_name="closed_reports",
     )
 
-    closed_by_event_id: models.UUIDField = models.UUIDField(null=True, blank=True)
+    closed_by_event_id = models.UUIDField(null=True, blank=True)
 
     created_at: models.DateTimeField = models.DateTimeField(
         auto_now_add=True, db_index=True
@@ -73,7 +73,7 @@ class Report(models.Model):
     updated_at: models.DateTimeField = models.DateTimeField(auto_now=True)
 
     tags: TaggableManager = TaggableManager()
-    creation_batch_uuid: models.UUIDField = models.UUIDField(null=True, blank=True)
+    creation_batch_uuid = models.UUIDField(null=True, blank=True)
 
     @staticmethod
     @transaction.atomic
