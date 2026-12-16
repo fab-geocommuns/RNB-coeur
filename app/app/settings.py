@@ -239,8 +239,8 @@ REST_FRAMEWORK = {
         "create_report": "20/min",
         "login": "20/min",
     },
-    # nginx-proxy is the only proxy in front of the app: the client IP is the last
-    # X-Forwarded-For entry, the one it appends. Earlier entries are client-controlled.
+    # nginx-proxy is the only proxy in front of the app: it replaces X-Forwarded-For
+    # with the client IP, its only entry.
     "NUM_PROXIES": 1,
     "URL_FORMAT_OVERRIDE": None,
     # Keep the list-based error format for nested `many=True` serializers

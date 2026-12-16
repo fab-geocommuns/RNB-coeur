@@ -17,7 +17,7 @@ services:
 
   nginx-letsencrypt:
     cap_drop: ["ALL"]
-    image: nginxproxy/acme-companion:2.5.0
+    image: nginxproxy/acme-companion:2.8.3
     restart: unless-stopped
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro

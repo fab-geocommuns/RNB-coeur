@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the response headers set by the nginx image: HSTS, rate limit headers, hidden nginx version,
-# and that HTTP/2 is off on both ports (nginx2root).
+# and that HTTP/2 is off on both ports.
 # Builds the image, runs it in front of a dummy backend with a self-signed certificate, then curls it.
 # Usage: nginx/test_headers.sh (needs docker and openssl; uses port 8443, override with PORT=...)
 set -euo pipefail
@@ -76,7 +76,7 @@ check "admin login 429: status" "$rejected" '^HTTP/[0-9.]+ 429'
 check "admin login 429: HSTS" "$rejected" '^strict-transport-security: max-age=31536000'
 check "admin login 429: RateLimit-Limit" "$rejected" '^ratelimit-limit: 1'
 
-# HTTP/2 stays off until nginx-proxy ships nginx >= 1.31.9 (see Dockerfile).
+# HTTP/2 is turned off on purpose (see Dockerfile).
 # Each check expects an exact value, so a failed handshake or a curl without HTTP/2 fails instead of passing.
 # Over TLS, ALPN must pick http/1.1, with SNI and without (what scanners hitting the IP send).
 # `|| true`: a failed handshake must fail the check, not end the script.
@@ -86,12 +86,12 @@ alpn() {
 check "HTTPS with SNI: ALPN picks http/1.1" "$(alpn -servername "$HOST")" '^ALPN protocol: http/1\.1'
 check "HTTPS without SNI: ALPN picks http/1.1" "$(alpn -noservername)" '^ALPN protocol: http/1\.1'
 # On port 80, an h2c prior-knowledge request must get no HTTP/2 answer, neither for the vhost nor for the
-# fallback server (unknown Host): nginx closes the connection without a reply (curl exit 52).
+# fallback server (unknown Host): nginx replies with an HTTP/1.1 400, which curl rejects (exit 16).
 # The proxy's curl is used because the host's may lack HTTP/2 (Git Bash on Windows).
 for host in "$HOST" unknown.test; do
     h2c=$(docker exec "$NAME-proxy" curl --silent --http2-prior-knowledge --output /dev/null --max-time 5 \
         --write-out '%{http_version} %{exitcode}' --header "Host: $host" http://localhost/ || true)
-    check "port 80, Host $host: no h2c" "$h2c" '^0 52$'
+    check "port 80, Host $host: no h2c" "$h2c" '^0 16$'
 done
 
 if [ "$FAILURES" -gt 0 ]; then
