@@ -10,6 +10,7 @@ from batid.services.imports.import_ban import BAN_ROW_FIELDS, import_ban_address
 from batid.services.imports.update_addresses_ban import (
     COMPARISON_FAILURE,
     COMPARISON_SUCCESS,
+    GEOCODING_SUCCESS,
     update_addresses_from_ban_comparison,
 )
 from batid.services.tchap import TchapLevel
@@ -680,6 +681,41 @@ class FileChecksTest(ImportBanIdsTestCase):
         self.assertIn("04001_a_00002", str(cm.exception))
         self.assertEqual(Address.objects.count(), 0)
 
+    def test_duplicate_reliable_ban_id_in_two_spellings(self):
+        """
+        Input: two rows of a reliable city share a BAN ID, written with hyphens
+        on one row and without hyphens, in uppercase, on the other.
+        Expected: BanFileDuplicateBanIdError naming the hyphenated lowercase
+        BAN ID, no address created.
+        """
+        with self.assertRaises(BanFileDuplicateBanIdError) as cm:
+            self._import(
+                [
+                    ban_row("04001_a_00001", BAN_ID_1),
+                    ban_row("04001_a_00002", BAN_ID_1.replace("-", "").upper()),
+                ]
+            )
+
+        self.assertIn(BAN_ID_1, str(cm.exception))
+        self.assertEqual(Address.objects.count(), 0)
+
+    def test_ban_id_without_hyphens_finds_the_address(self):
+        """
+        Input: an address holding BAN ID 1 under key old; its row writes BAN ID
+        1 without hyphens, in uppercase, under key new.
+        Expected: rule A finds the address and renames it, no address created.
+        """
+        address = self._address("04001_old_00001", BAN_ID_1)
+
+        result = self._import(
+            [ban_row("04001_new_00001", BAN_ID_1.replace("-", "").upper())]
+        )
+
+        self.assertCounters(result, key_renamed=1)
+        address.refresh_from_db()
+        self.assertEqual(address.cle_interop, "04001_new_00001")
+        self.assertEqual(Address.objects.count(), 1)
+
     def test_duplicate_ban_id_of_unreliable_city(self):
         """
         Case 7. Input: two rows of a not reliable city share a BAN ID.
@@ -806,14 +842,19 @@ class FileChecksTest(ImportBanIdsTestCase):
 
 class PendingComparisonTest(ImportBanIdsTestCase):
     """A successful comparison of #1099 not applied yet by
-    update_addresses_from_ban_comparison."""
+    update_addresses_from_ban_comparison, or a geocoding not applied yet by
+    replace_obsolete_addresses_from_geocoding."""
 
-    def _address_with_comparison(self, key: str, ban_id=None, flag=COMPARISON_SUCCESS):
+    def _address_with_comparison(
+        self, key: str, ban_id=None, flag=COMPARISON_SUCCESS, details_ban_id=None
+    ):
+        """An address with pending details: its key, and details_ban_id or else
+        its own BAN ID."""
         address = self._address(key, ban_id)
         address.ban_update_flag = flag
         address.ban_update_details = {
             "cle_interop": key,
-            "ban_id": ban_id,
+            "ban_id": details_ban_id or ban_id,
             "street_number": "1",
             "street_rep": None,
             "street": "Impasse de la Treille",
@@ -870,8 +911,9 @@ class PendingComparisonTest(ImportBanIdsTestCase):
     def test_kept_when_not_aligned_by_rule_a(self):
         """
         Input: three addresses with a pending comparison: one found by its BAN ID
-        with a failed comparison, one found by its key (rule B, BAN ID set), one
-        whose BAN ID row is ambiguous (row key held by another address).
+        with a failed comparison, one found by its key (rule B, BAN ID set, no
+        BAN ID in the comparison), one whose BAN ID row is ambiguous (row key
+        held by another address).
         Expected: none is marked ban_update_done.
         """
         failed = self._address_with_comparison(
@@ -899,6 +941,75 @@ class PendingComparisonTest(ImportBanIdsTestCase):
         for address in [failed, by_key, ambiguous]:
             address.refresh_from_db()
             self.assertIsNone(address.ban_update_done)
+
+    def test_superseded_when_rule_b_sets_another_ban_id(self):
+        """
+        Input: an address A (key a, no BAN ID) with a pending comparison holding
+        BAN ID 1; a file giving BAN ID 2 to key a and BAN ID 1 to a new key b.
+        Expected: A gets BAN ID 2 and is marked ban_update_done; an address b is
+        created with BAN ID 1; update_addresses_from_ban_comparison then updates
+        nothing, without IntegrityError, and A keeps BAN ID 2.
+        """
+        address = self._address_with_comparison(
+            "04001_a_00001", details_ban_id=BAN_ID_1
+        )
+
+        result = self._import(
+            [ban_row("04001_a_00001", BAN_ID_2), ban_row("04001_b_00001", BAN_ID_1)]
+        )
+
+        self.assertCounters(result, ban_id_set=1, created_with_ban_id=1)
+        address.refresh_from_db()
+        self.assertEqual(str(address.ban_id), BAN_ID_2)
+        self.assertIs(address.ban_update_done, True)
+        created = Address.objects.get(cle_interop="04001_b_00001")
+        self.assertEqual(str(created.ban_id), BAN_ID_1)
+
+        self.assertEqual(update_addresses_from_ban_comparison(), {"updated": 0})
+        address.refresh_from_db()
+        self.assertEqual(str(address.ban_id), BAN_ID_2)
+
+    def test_kept_when_rule_b_sets_the_same_ban_id(self):
+        """
+        Input: an address (no BAN ID, street "Rue Ancienne") with a pending
+        comparison holding BAN ID 1 in another spelling (no hyphens, uppercase)
+        and the street of the file; a file giving BAN ID 1 to its key.
+        Expected: the BAN ID is set and the comparison stays pending;
+        update_addresses_from_ban_comparison then updates the address, which
+        gets the street and keeps BAN ID 1.
+        """
+        address = self._address_with_comparison(
+            "04001_a_00001", details_ban_id=BAN_ID_1.replace("-", "").upper()
+        )
+        Address.objects.filter(pk=address.pk).update(street="Rue Ancienne")
+
+        result = self._import([ban_row("04001_a_00001", BAN_ID_1)])
+
+        self.assertCounters(result, ban_id_set=1)
+        address.refresh_from_db()
+        self.assertIsNone(address.ban_update_done)
+
+        self.assertEqual(update_addresses_from_ban_comparison(), {"updated": 1})
+        address.refresh_from_db()
+        self.assertEqual(address.street, "Impasse de la Treille")
+        self.assertEqual(str(address.ban_id), BAN_ID_1)
+
+    def test_geocoding_superseded_by_rule_a(self):
+        """
+        Input: an address found by its BAN ID, with a pending successful
+        geocoding.
+        Expected: the address is marked ban_update_done, so that
+        replace_obsolete_addresses_from_geocoding does not handle it.
+        """
+        address = self._address_with_comparison(
+            "04001_a_00001", BAN_ID_1, flag=GEOCODING_SUCCESS
+        )
+
+        result = self._import([ban_row("04001_a_00001", BAN_ID_1)])
+
+        self.assertCounters(result, unchanged=1)
+        address.refresh_from_db()
+        self.assertIs(address.ban_update_done, True)
 
 
 class WriteTest(ImportBanIdsTestCase):
