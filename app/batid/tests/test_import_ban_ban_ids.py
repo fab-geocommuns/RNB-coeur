@@ -461,12 +461,13 @@ class FoundByBanIdTest(ImportBanIdsTestCase):
         self.assertEqual(x.cle_interop, "04001_a_00002")
         self.assertEqual(y.cle_interop, "04001_a_00003")
 
-    def test_keys_rotation_settled_in_two_imports(self):
+    def test_keys_rotation_settled_by_replay(self):
         """
         Order effect. Input: X holds key 1 and BAN ID 1, Y key 2 and BAN ID 2;
         the first row gives key 2 to X, the second gives key 3 to Y.
-        Expected: first import, X is ambiguous (key 2 still held by Y) and Y
-        is renamed; second import, X is renamed.
+        Expected: X is first ambiguous (key 2 still held by Y), Y is renamed,
+        then the replay renames X: both keys renamed by a single import, no row
+        left ambiguous; a second import changes nothing.
         """
         x = self._address("04001_a_00001", BAN_ID_1)
         y = self._address("04001_a_00002", BAN_ID_2)
@@ -478,12 +479,35 @@ class FoundByBanIdTest(ImportBanIdsTestCase):
         first = self._import(rows)
         second = self._import(rows)
 
-        self.assertCounters(first, ambiguous=1, key_renamed=1, keys_missing_from_file=1)
-        self.assertCounters(second, key_renamed=1, unchanged=1)
+        self.assertCounters(first, key_renamed=2)
+        self.assertCounters(second, unchanged=2)
         x.refresh_from_db()
         y.refresh_from_db()
         self.assertEqual(x.cle_interop, "04001_a_00002")
         self.assertEqual(y.cle_interop, "04001_a_00003")
+
+    def test_house_numbers_shift_settled_by_successive_replays(self):
+        """
+        Order effect. Input: the house numbers 1, 3 and 5 of a street become 3,
+        5 and 7, the rows in the worst order (1 to 3, 3 to 5, 5 to 7), one row
+        per batch.
+        Expected: the pass over the file renames 5 only, a first replay round
+        renames 3, a second one renames 1: the three keys are renamed by a
+        single import, no row left ambiguous.
+        """
+        old_keys = ["04001_a_00001", "04001_a_00003", "04001_a_00005"]
+        new_keys = ["04001_a_00003", "04001_a_00005", "04001_a_00007"]
+        ban_ids = [BAN_ID_1, BAN_ID_2, BAN_ID_3]
+        addresses = [self._address(k, i) for k, i in zip(old_keys, ban_ids)]
+
+        result = self._import(
+            [ban_row(k, i) for k, i in zip(new_keys, ban_ids)], batch_size=1
+        )
+
+        self.assertCounters(result, key_renamed=3)
+        for address, new_key in zip(addresses, new_keys):
+            address.refresh_from_db()
+            self.assertEqual(address.cle_interop, new_key)
 
     def test_key_freed_by_a_previous_batch(self):
         """
