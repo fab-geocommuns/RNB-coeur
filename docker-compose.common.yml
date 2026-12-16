@@ -140,7 +140,7 @@ services:
 
   metabase:
     restart: unless-stopped
-    image: metabase/metabase:v0.63.15.3
+    image: metabase/metabase:v0.64.12
     container_name: metabase
 
 volumes:
