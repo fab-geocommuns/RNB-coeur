@@ -145,9 +145,10 @@ def import_ban_addresses(
     ("key_lowercase_collision"). No interop key nor BAN ID is ever held by two
     addresses.
 
-    The rows are handled in a single pass: a row asking for a key still held by
-    an address freeing it further in the file is "ambiguous" and is settled by
-    the next import.
+    A row asking for a key still held by an address freeing it further in the
+    file is "ambiguous". The ambiguous rows are replayed after the file, while
+    their number decreases (see _BanRowsImporter.replay_ambiguous_rows). The
+    rows still ambiguous are left to the next import.
 
     Before any row is handled, the department is rejected if the file holds the
     same reliable BAN ID on several rows (BanFileDuplicateBanIdError) or if it
@@ -191,6 +192,8 @@ def import_ban_addresses(
                 batch = []
         if batch:
             importer.import_batch(batch)
+
+    importer.replay_ambiguous_rows(batch_size)
 
     stats = {
         "dpt": dpt,
@@ -346,6 +349,25 @@ class _BanRowsImporter:
         self.file_ban_ids = file_ban_ids
         self.reliable_cities = reliable_cities
         self.stats = dict.fromkeys(ROWS_COUNTERS, 0)
+        # The rows counted "ambiguous", in the order they were handled
+        self.ambiguous_rows: list[dict] = []
+
+    def replay_ambiguous_rows(self, batch_size: int) -> None:
+        """Replay the ambiguous rows, in their order, until a round settles none
+        of them. When the house numbers of a street are shifted (1 becomes 3, 3
+        becomes 5, 5 becomes 7), an address can take its new key only once its
+        neighbour has freed it: a single pass may settle one address only, and
+        the next imports one more each."""
+        rows = self.ambiguous_rows
+        while rows:
+            self.ambiguous_rows = []
+            # The rows still ambiguous are counted again by this round
+            self.stats["ambiguous"] -= len(rows)
+            for start in range(0, len(rows), batch_size):
+                self.import_batch(rows[start : start + batch_size])
+            if len(self.ambiguous_rows) == len(rows):
+                return
+            rows = self.ambiguous_rows
 
     def import_batch(self, rows: list) -> None:
         self._load_addresses(rows)
@@ -362,7 +384,10 @@ class _BanRowsImporter:
 
         for row in rows:
             self._row_counted = False
+            self._row_ambiguous = False
             self._import_row(row)
+            if self._row_ambiguous:
+                self.ambiguous_rows.append(row)
             if not self._row_counted:
                 self._count("unchanged")
 
@@ -563,6 +588,8 @@ class _BanRowsImporter:
     def _count(self, counter: str) -> None:
         self.stats[counter] += 1
         self._row_counted = True
+        if counter == "ambiguous":
+            self._row_ambiguous = True
 
     def _write(self) -> None:
         now = datetime.now(timezone.utc)
