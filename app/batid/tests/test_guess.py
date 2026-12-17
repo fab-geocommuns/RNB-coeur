@@ -187,6 +187,42 @@ class TestGuesser(TransactionTestCase):
             # remove the work file
             os.remove(self.WORK_FILE)
 
+    def test_work_file_nan_as_null(self):
+        """
+        Input: NaN latitude, longitude and name (empty cells of a DataFrame), accented address.
+        Expected: NaN values are reloaded as None, the other values are unchanged.
+        """
+        address = "5 Rue des Deux Fermés, 02210 Beugneux"
+        nan = float("nan")
+        inputs = [
+            {"ext_id": "1", "lat": nan, "lng": nan, "name": nan, "address": address}
+        ]
+
+        guesser = Guesser()
+        guesser.create_work_file(inputs, self.WORK_FILE)
+        guesser.load_work_file(self.WORK_FILE)
+
+        self.assertDictEqual(
+            guesser.guesses["1"]["input"],
+            {"ext_id": "1", "lat": None, "lng": None, "name": None, "address": address},
+        )
+
+    def test_work_file_kept_on_infinite_value(self):
+        """
+        Input: infinite latitude, work file already on disk.
+        Expected: the save raises a ValueError and the existing file is unchanged.
+        """
+        with open(self.WORK_FILE, "r") as f:
+            content_before = f.read()
+
+        inputs = [{"ext_id": "1", "lat": float("inf"), "lng": -0.5628137581613334}]
+
+        with self.assertRaises(ValueError):
+            Guesser().create_work_file(inputs, self.WORK_FILE)
+
+        with open(self.WORK_FILE, "r") as f:
+            self.assertEqual(f.read(), content_before)
+
     def test_ambiguous_point(self):
         # The point is almost equidistant from two buildings. It should not be matched.
 

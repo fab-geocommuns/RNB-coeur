@@ -1,13 +1,13 @@
 import concurrent.futures
 import csv
 import json
+import math
 import re
 import time
 from abc import ABC, abstractmethod
 from io import StringIO
 from typing import Callable, Optional, TypedDict
 
-import orjson
 import pandas as pd
 import shapely
 from batid.models import Building
@@ -210,8 +210,23 @@ class Guesser:
     def save_work_file(self, file_path):
         self.convert_matches()
 
-        with open(file_path, "wb") as f:
-            f.write(orjson.dumps(self.guesses, option=orjson.OPT_INDENT_2))
+        guesses = {
+            ext_id: {**guess, "input": self._nan_to_none(guess["input"])}
+            for ext_id, guess in self.guesses.items()
+        }
+        content = json.dumps(guesses, indent=2, ensure_ascii=False, allow_nan=False)
+
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(content)
+
+    @staticmethod
+    def _nan_to_none(input: Input) -> dict:
+        # Empty cells of a pandas DataFrame are NaN. Once reloaded, a NaN is truthy:
+        # the handlers would take it for a real coordinate, name or address.
+        return {
+            key: None if isinstance(value, float) and math.isnan(value) else value
+            for key, value in input.items()
+        }
 
     def convert_matches(self):
         for ext_id, guess in self.guesses.items():
