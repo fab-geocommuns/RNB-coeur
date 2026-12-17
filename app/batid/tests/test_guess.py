@@ -187,6 +187,26 @@ class TestGuesser(TransactionTestCase):
             # remove the work file
             os.remove(self.WORK_FILE)
 
+    def test_work_file_nan_as_null(self):
+        """
+        Input: NaN latitude, longitude and name (empty cells of a DataFrame), accented address.
+        Expected: NaN values are reloaded as None, the other values are unchanged.
+        """
+        address = "5 Rue des Deux Fermés, 02210 Beugneux"
+        nan = float("nan")
+        inputs = [
+            {"ext_id": "1", "lat": nan, "lng": nan, "name": nan, "address": address}
+        ]
+
+        guesser = Guesser()
+        guesser.create_work_file(inputs, self.WORK_FILE)
+        guesser.load_work_file(self.WORK_FILE)
+
+        self.assertDictEqual(
+            guesser.guesses["1"]["input"],
+            {"ext_id": "1", "lat": None, "lng": None, "name": None, "address": address},
+        )
+
     def test_ambiguous_point(self):
         # The point is almost equidistant from two buildings. It should not be matched.
 
