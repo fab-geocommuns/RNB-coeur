@@ -6,7 +6,6 @@ from batid.exceptions import (
     BANBadRequest,
     BANBadResultType,
     BANCleInteropConflict,
-    BANUnknownBanId,
     BANUnknownCleInterop,
     CantBuildAddressFromBANId,
     DatabaseInconsistency,
@@ -294,9 +293,6 @@ class Address(models.Model):
         Raises:
         - BANBadRequest if the BAN ID is not a UUID;
         - CantBuildAddressFromBANId if no local address holds this BAN ID.
-
-        The code after this raise is kept for now but is unreachable, see
-        https://github.com/fab-geocommuns/RNB-coeur/pull/1296#discussion_r4962290319
         """
         ban_id = Address._valid_ban_id(ban_id)
 
@@ -305,18 +301,11 @@ class Address(models.Model):
         if address is not None:
             return address
 
+        # Here we should fetch the BAN API using a ban_id to create a new address in db
+        # The problem is the BAN api does not provide the right information
+        # See this discussion: https://github.com/fab-geocommuns/RNB-coeur/pull/1296#discussion_r4962290319
+
         raise CantBuildAddressFromBANId
-
-        # Unreachable for now: kept until the discussion is settled
-        # https://github.com/fab-geocommuns/RNB-coeur/pull/1296#discussion_r4962290319
-        # The address is unknown, we fetch it from BAN API
-        # (would raise BANBadRequest, BANUnknownBanId, BANAPIDown and the
-        # exceptions of save_new_address)
-        data = Address._fetch_ban_address_by_ban_id(ban_id)
-        if data is None:
-            raise BANUnknownBanId
-
-        return Address.save_new_address(data)
 
     @staticmethod
     def internal_ids_from_cle_interop(
@@ -567,31 +556,6 @@ class Address(models.Model):
         if not ban_address.get("isActive"):
             return None
         return ban_address
-
-    @staticmethod
-    def _fetch_ban_address_by_ban_id(ban_id: UUID) -> dict | None:
-        """
-        The BAN lookup of an address BAN ID, None if the BAN does not know it.
-
-        The lookup API does not accept BAN IDs: the BAN ID is first resolved to
-        its interop key by the BAN address API, then the key is looked up. None
-        if the BAN ID is unknown or inactive, has no interop key, or if the
-        lookup of its key returns another BAN ID.
-        """
-        ban_address = Address._fetch_active_ban_address(ban_id)
-        if ban_address is None:
-            return None
-
-        cle_interop = ((ban_address.get("meta") or {}).get("bal") or {}).get(
-            "cleInterop"
-        )
-        if not cle_interop:
-            return None
-
-        data = Address._fetch_ban_address_by_cle_interop(cle_interop)
-        if data is None or str(data.get("banId") or "").lower() != str(ban_id):
-            return None
-        return data
 
 
 class Organization(models.Model):
