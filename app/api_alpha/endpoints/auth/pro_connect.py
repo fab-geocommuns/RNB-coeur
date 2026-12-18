@@ -17,7 +17,6 @@ from django.core import signing
 from django.core.cache import cache
 from django.db import transaction
 from django.http import HttpResponseRedirect
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.authtoken.models import Token
@@ -446,8 +445,7 @@ class CallbackView(APIView):
                 )
                 sentry_sdk.capture_exception()
 
-            user.last_login = timezone.now()
-            user.save(update_fields=["last_login"])
+            # last_login is written when the code is exchanged for the token.
             login_code = issue_login_code(user)
 
         except Exception:
@@ -490,7 +488,7 @@ class ExchangeView(APIView):
                 {"error": "invalid_code"}, status=status.HTTP_400_BAD_REQUEST
             )
 
-        return Response(login_response_body(user))
+        return Response(login_response_body(request, user))
 
 
 class LogoutView(APIView):

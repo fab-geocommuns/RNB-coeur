@@ -1,6 +1,7 @@
 import base64
 
 from django.contrib.auth.models import User
+from django.contrib.auth.signals import user_logged_in
 from rest_framework.authtoken.models import Token
 
 
@@ -30,8 +31,14 @@ def get_user_organization_name(user: User) -> str | None:
     return profile.organization.name
 
 
-def login_response_body(user: User) -> dict:
-    """Body returned to a client that just logged in: its API token and identity."""
+def login_response_body(request, user: User) -> dict:
+    """Body returned to a client that just logged in: its API token and identity.
+
+    Every token handed out goes through here, so the login is recorded here:
+    `user_logged_in` sets last_login (django.contrib.auth's update_last_login),
+    which tells whether an account was used when investigating a leak.
+    """
+    user_logged_in.send(sender=user.__class__, request=request, user=user)
     token, _ = Token.objects.get_or_create(user=user)
     return {
         "id": user.id,  # type: ignore[attr-defined]

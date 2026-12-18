@@ -840,7 +840,7 @@ Si le compte a configuré une application d'authentification, le champ `otp` est
         if isinstance(outcome, MFAError):
             return mfa_error_response(outcome)
 
-        body = login_response_body(user)
+        body = login_response_body(request, user)
         if outcome == LoginMFAOutcome.SETUP_SUGGESTED:
             body["mfa_setup_suggested"] = True
         return Response(body)
@@ -1069,8 +1069,12 @@ class ChangePassword(APIView):
         except ValidationError as e:
             return JsonResponse({"error": e.messages}, status=400)
 
-        # We change the password
-        user.set_password(password)
-        user.save()
+        # We change the password and revoke the API token: a token taken with the
+        # old password (leaked, stolen) must stop working. The next login issues a
+        # new one.
+        with transaction.atomic():
+            user.set_password(password)
+            user.save()
+            Token.objects.filter(user=user).delete()
 
         return Response(None, status=204)
