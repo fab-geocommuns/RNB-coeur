@@ -4,7 +4,7 @@ import uuid
 from unittest.mock import patch
 
 import batid.tests.helpers as helpers
-from batid.exceptions import BANAPIDown, BANUnknownCleInterop
+from batid.exceptions import BANAPIDown
 from batid.models import Address, Building, BuildingImport, Plot
 from batid.services.imports.import_bal import (
     create_dpt_bal_rnb_links,
@@ -233,20 +233,21 @@ class BALImportWithUnknownCleInterop(TestCase):
     def setUp(self):
         UserFactory(username="RNB")
 
-    @patch("batid.models.Address.add_new_address_from_ban_api")
+    @patch("batid.models.Address._fetch_ban_address_by_cle_interop")
     @patch("batid.services.imports.import_bal.Source.find")
-    def test_bal_import(self, source_mock, new_address_mock):
+    def test_bal_import(self, source_mock, ban_lookup_mock):
         """
         Input: the BAL test file with an unknown cle_interop, run twice with the
         same bulk launch uuid (the second run is a Celery replay).
-        Expected: a single import row counts 0 links and 1 refusal after both runs.
+        Expected: a single import row counts 0 links and 1 refusal after both runs;
+        the BAN is queried once per run for the unknown key.
         """
 
         source_mock.return_value = helpers.copy_fixture(
             "bal_import_test_data.csv", "bal_import_test_data_COPY.csv"
         )
 
-        new_address_mock.side_effect = BANUnknownCleInterop()
+        ban_lookup_mock.return_value = None
 
         # One of the CSV address should be linked to this building but its CLE_INTEROP is unknown
         Building.objects.create(
@@ -276,7 +277,7 @@ class BALImportWithUnknownCleInterop(TestCase):
         bulk_launch_uuid = uuid.uuid4()
         create_dpt_bal_rnb_links({"dpt": "01"}, bulk_launch_uuid)
 
-        # self.assertEqual(new_address_mock.call_count, 1)
+        self.assertEqual(ban_lookup_mock.call_count, 1)
 
         report = BuildingImport.objects.get(bulk_launch_uuid=bulk_launch_uuid)
         self.assertEqual(report.import_source, "bal")
@@ -293,6 +294,8 @@ class BALImportWithUnknownCleInterop(TestCase):
         report = BuildingImport.objects.get(bulk_launch_uuid=bulk_launch_uuid)
         self.assertEqual(report.building_updated_count, 0)
         self.assertEqual(report.building_refused_count, 1)
+        # The replay looks the unknown key up again
+        self.assertEqual(ban_lookup_mock.call_count, 2)
 
 
 class BALTaskWithBANDown(TestCase):

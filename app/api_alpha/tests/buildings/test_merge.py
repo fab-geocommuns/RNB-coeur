@@ -3,6 +3,7 @@ from unittest import mock
 
 from api_alpha.tests.utils import coordinates_almost_equal
 from batid.models import Address, Building, Contribution
+from batid.models.others import BAN_API_TIMEOUT
 from batid.tests.factories.users import ContributorUserFactory
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
@@ -346,6 +347,10 @@ class BuildingMergeTest(APITestCase):
 
     @mock.patch("batid.models.requests.get")
     def test_merge_building_ban_is_down(self, get_mock):
+        """
+        Input: merge with an address unknown locally, the BAN lookup answers 500.
+        Expected: 503, the key was looked up with the BAN API timeout.
+        """
         get_mock.return_value.status_code = 500
         cle_interop = "33063_9115_00012_bis"
         get_mock.return_value.json.return_value = {
@@ -366,7 +371,8 @@ class BuildingMergeTest(APITestCase):
 
         self.assertEqual(r.status_code, 503)
         get_mock.assert_called_with(
-            f"https://plateforme.adresse.data.gouv.fr/lookup/{cle_interop}"
+            f"https://plateforme.adresse.data.gouv.fr/lookup/{cle_interop}",
+            timeout=BAN_API_TIMEOUT,
         )
 
     def test_merge_buildings_contribution_limit_exceeded(self):
