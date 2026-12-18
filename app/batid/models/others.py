@@ -8,6 +8,7 @@ from batid.exceptions import (
     BANCleInteropConflict,
     BANUnknownBanId,
     BANUnknownCleInterop,
+    CantBuildAddressFromBANId,
     DatabaseInconsistency,
 )
 from batid.validators import JSONSchemaValidator
@@ -288,16 +289,14 @@ class Address(models.Model):
     @staticmethod
     def fetch_or_create_from_ban_id(ban_id: UUID | str) -> "Address":
         """
-        Return the local address holding this BAN ID. If there is none, the
-        address is fetched from the BAN API by this BAN ID and saved (see
-        save_new_address).
+        Return the local address holding this BAN ID.
 
         Raises:
-        - BANBadRequest if the BAN ID is not a UUID or the BAN API answers 400;
-        - BANUnknownBanId if the BAN does not know the BAN ID, gives it as
-          inactive or without interop key;
-        - BANAPIDown if the BAN API answers another error;
-        - the exceptions of save_new_address.
+        - BANBadRequest if the BAN ID is not a UUID;
+        - CantBuildAddressFromBANId if no local address holds this BAN ID.
+
+        The code after this raise is kept for now but is unreachable, see
+        https://github.com/fab-geocommuns/RNB-coeur/pull/1296#discussion_r4962290319
         """
         ban_id = Address._valid_ban_id(ban_id)
 
@@ -306,7 +305,13 @@ class Address(models.Model):
         if address is not None:
             return address
 
+        raise CantBuildAddressFromBANId
+
+        # Unreachable for now: kept until the discussion is settled
+        # https://github.com/fab-geocommuns/RNB-coeur/pull/1296#discussion_r4962290319
         # The address is unknown, we fetch it from BAN API
+        # (would raise BANBadRequest, BANUnknownBanId, BANAPIDown and the
+        # exceptions of save_new_address)
         data = Address._fetch_ban_address_by_ban_id(ban_id)
         if data is None:
             raise BANUnknownBanId

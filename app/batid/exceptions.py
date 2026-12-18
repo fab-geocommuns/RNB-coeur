@@ -10,6 +10,11 @@ class BANUnknownBanId(Exception):
     d'interopérabilité" """
 
 
+class CantBuildAddressFromBANId(Exception):
+    """No local address holds this BAN ID and we do not build one from the BAN ID
+    alone"""
+
+
 class BANAPIDown(Exception):
     """looks like the BAN API is down"""
 
