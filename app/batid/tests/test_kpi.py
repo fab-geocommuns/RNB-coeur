@@ -633,6 +633,24 @@ class CountBuildingChangesDaily(TestCase):
             {"import_bdtopo": 1, "import_bal": 1, "contributions": 1},
         )
 
+    def test_counts_dated_bdtopo_import_label(self):
+        """Input: an extra import labelled "bdtopo_2023_09" with one building the same day. Expected: import_bdtopo is 2, the other counters unchanged."""
+        dated_bdtopo_import = BuildingImport.objects.create(
+            import_source="bdtopo_2023_09",
+            building_created_count=0,
+            building_updated_count=0,
+        )
+        Building.objects.create(
+            rnb_id="BDGBDTOPO02",
+            status="constructed",
+            event_origin={"source": "import", "id": dated_bdtopo_import.id},
+        )
+        result = count_building_changes_daily(date.today())
+        self.assertEqual(
+            result,
+            {"import_bdtopo": 2, "import_bal": 1, "contributions": 1},
+        )
+
     def test_switch_event_origin_counts_each_source(self):
         """Input: un bâtiment bdtopo modifié en contribution le même jour. Expected: 1 bdtopo + 2 contributions."""
         b = Building.objects.get(rnb_id="BDGBDTOPO01")

@@ -203,7 +203,7 @@ def count_building_changes_daily(for_date: date) -> dict[str, int]:
         SELECT
             COUNT(*) FILTER (
                 WHERE b.event_origin->>'source' = 'import'
-                  AND bi.import_source = 'bdtopo'
+                  AND starts_with(bi.import_source, 'bdtopo')
             ) AS import_bdtopo,
             COUNT(*) FILTER (
                 WHERE b.event_origin->>'source' = 'import'
