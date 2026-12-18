@@ -300,9 +300,7 @@ def _compare_batch(rows: list) -> dict:
     for addr in addresses:
         ban = ban_rows[addr.cle_interop.upper()]
 
-        distance_m = _calculate_distance(addr.point, ban["lon"], ban["lat"])
-        street_lev = _street_levenshtein(addr.street, ban["nom_voie"])
-        diffs = _get_field_diffs(addr, ban, street_lev)
+        distance_m, street_lev, diffs = _compare_with_ban_row(addr, ban)
 
         if _is_comparison_success(distance_m, diffs):
             addr.ban_update_flag = COMPARISON_SUCCESS
@@ -323,6 +321,23 @@ def _compare_batch(rows: list) -> dict:
         )
 
     return {"successes": successes, "failures": len(addresses) - successes}
+
+
+def matches_ban_row(addr: Address, ban: dict) -> bool:
+    """Whether an address is the same as a BAN file row, with the criterion of
+    the comparison (see _is_comparison_success)."""
+    distance_m, _, diffs = _compare_with_ban_row(addr, ban)
+    return _is_comparison_success(distance_m, diffs)
+
+
+def _compare_with_ban_row(addr: Address, ban: dict) -> tuple[float | None, int, dict]:
+    """The distance in meters between an address and a BAN file row, the
+    Levenshtein distance between their normalized street names and their
+    mismatching fields (see _get_field_diffs)."""
+    distance_m = _calculate_distance(addr.point, ban["lon"], ban["lat"])
+    street_lev = _street_levenshtein(addr.street, ban["nom_voie"])
+    diffs = _get_field_diffs(addr, ban, street_lev)
+    return distance_m, street_lev, diffs
 
 
 def _is_comparison_success(distance_m: float | None, diffs: dict) -> bool:
@@ -730,6 +745,9 @@ OBSOLETE_ADDRESSES_DATA_FIX_USERNAME = "paul"
 # update_result stored in the ban_update_details of an obsolete address whose
 # found fresh address is itself obsolete or a comparison failure
 SKIPPED_AMBIGUOUS_NEW_ADDRESS = "skipped_because_of_ambiguous_new_address"
+# update_result stored in the ban_update_details of an obsolete address whose
+# found fresh address is itself
+SKIPPED_NEW_ADDRESS_IS_ITSELF = "skipped_because_the_new_address_is_itself"
 
 
 def replace_obsolete_addresses_from_geocoding(batch_size: int = 1000) -> dict:
@@ -751,6 +769,11 @@ def replace_obsolete_addresses_from_geocoding(batch_size: int = 1000) -> dict:
     ambiguous: no building is updated and
     "update_result": "skipped_because_of_ambiguous_new_address" is added to the
     ban_update_details of the obsolete address.
+
+    A found fresh address which is the obsolete address itself (its BAN ID set
+    by the BAN import, for instance) is skipped the same way, with
+    "update_result": "skipped_because_the_new_address_is_itself": replacing it
+    with itself would only remove it from its buildings.
 
     Buildings are updated with Building.update, which removes their validations,
     signed by the user of the
@@ -824,11 +847,14 @@ def _replace_obsolete_address(
     fresh, created = _get_fresh_address(details, reliable_ban_id)
     stats["addresses"] += 1
 
-    if _is_ambiguous(fresh, details):
-        obsolete.ban_update_details = {
-            **details,
-            "update_result": SKIPPED_AMBIGUOUS_NEW_ADDRESS,
-        }
+    skip_result: str | None = None
+    if fresh.internal_id == obsolete.internal_id:
+        skip_result = SKIPPED_NEW_ADDRESS_IS_ITSELF
+    elif _is_ambiguous(fresh, details):
+        skip_result = SKIPPED_AMBIGUOUS_NEW_ADDRESS
+
+    if skip_result:
+        obsolete.ban_update_details = {**details, "update_result": skip_result}
         obsolete.ban_update_done = True
         obsolete.save(
             update_fields=["ban_update_details", "ban_update_done", "updated_at"]
