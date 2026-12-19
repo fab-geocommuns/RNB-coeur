@@ -71,6 +71,7 @@ from batid.services.user import (
     close_sessions,
     get_user_id_b64,
     get_user_id_from_b64,
+    lock_if_password_unchanged,
     login_response_body,
 )
 from django.conf import settings
@@ -827,11 +828,20 @@ Si le compte a configuré une application d'authentification, le champ `otp` est
         serializer.is_valid(raise_exception=True)
         user = serializer.validated_data["user"]
 
-        outcome = login_mfa_outcome(user=user, otp=request.data.get("otp"))
-        if isinstance(outcome, MFAError):
-            return mfa_error_response(outcome)
+        # Second factor checked and session opened under the lock: see
+        # lock_if_password_unchanged
+        with transaction.atomic():
+            if not lock_if_password_unchanged(user):
+                # Changed since checked: checked again against the new password
+                serializer = self.get_serializer(data=request.data)
+                serializer.is_valid(raise_exception=True)
+                user = serializer.validated_data["user"]
 
-        body = login_response_body(user)
+            outcome = login_mfa_outcome(user=user, otp=request.data.get("otp"))
+            if isinstance(outcome, MFAError):
+                return mfa_error_response(outcome)
+
+            body = login_response_body(user)
         if outcome == LoginMFAOutcome.SETUP_SUGGESTED:
             body["mfa_setup_suggested"] = True
         return Response(body)

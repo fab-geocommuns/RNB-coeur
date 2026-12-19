@@ -335,7 +335,9 @@ class ApiKeyAdmin(admin.ModelAdmin):
 
     def save_model(self, request, obj, form, change):
         if change:
-            super().save_model(request, obj, form, change)
+            # Name only: a full save would write back a stale last use, and insert
+            # again a key its owner deleted meanwhile.
+            obj.save(update_fields=["name"])
             return
         api_key, key = create_api_key(
             user=obj.user, name=obj.name, origin=ApiKeyOrigin.RNB_TEAM
