@@ -2,9 +2,9 @@ import json
 from unittest.mock import patch
 
 from batid.models import Building, Organization, Report, UserProfile
+from batid.tests.factories.users import create_api_key_for
 from django.contrib.auth.models import User
 from django.contrib.gis.geos import Point
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 
@@ -16,7 +16,7 @@ class ReplyToReportTest(APITestCase):
             first_name="Test",
             last_name="User",
         )
-        self.token = Token.objects.create(user=self.user)
+        self.token = create_api_key_for(self.user)
         self.org = Organization.objects.create(name="IGN", siren="180089013")
         UserProfile.objects.create(user=self.user, organization=self.org)
 
@@ -38,7 +38,7 @@ class ReplyToReportTest(APITestCase):
         )
 
     def test_reply_logged_in_user_without_changing_status(self):
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token)
         data = {
             "message": "Indeed",
             "action": "comment",
@@ -81,7 +81,7 @@ class ReplyToReportTest(APITestCase):
                   the report id, "fix", the actor user id and the created message id;
                   the response returns the newly created message.
         """
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token)
         data = {"message": "This has been fixed", "action": "fix"}
 
         with patch(
@@ -159,7 +159,7 @@ class ReplyToReportTest(APITestCase):
         )
 
     def test_reply_logged_in_user_changing_status(self):
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token)
         data = {
             "message": "This has been fixed",
             "action": "fix",
@@ -222,7 +222,7 @@ class ReplyToReportTest(APITestCase):
 
     def test_reply_with_invalid_action(self):
         # 400 as invalid action
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token)
         data = {
             "message": "This is a reply",
             "action": "invalid_action",
@@ -245,7 +245,7 @@ class ReplyToReportTest(APITestCase):
 
     def test_reply_with_no_action(self):
         # 400 as action is required
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token)
         data = {
             "message": "This is a reply",
         }
@@ -262,7 +262,7 @@ class ReplyToReportTest(APITestCase):
 
     def test_reply_with_no_message(self):
         # 400 as message is required
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token)
         data = {
             "action": "fix",
         }
@@ -289,7 +289,7 @@ class ReplyToReportTest(APITestCase):
         self.report.closed_by_user = self.user
         self.report.save()
 
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token)
         data = {
             "message": "This should fail",
             "action": "comment",

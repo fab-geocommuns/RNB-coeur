@@ -690,6 +690,30 @@ def send_mfa_change_notification(*, user_id: int, change: str, changed_at: str):
 
 
 @shared_task(
+    name="batid.tasks.send_api_key_created_notification",
+    autoretry_for=RETRYABLE_ERRORS,
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def send_api_key_created_notification(
+    *, user_id: int, key_name: str, environment: str, origin: str, created_at: str
+):
+    from batid.services.api_keys import (
+        ApiKeyEnvironment,
+        ApiKeyOrigin,
+        notify_api_key_created,
+    )
+
+    notify_api_key_created(
+        user_id=user_id,
+        key_name=key_name,
+        environment=ApiKeyEnvironment(environment),
+        origin=ApiKeyOrigin(origin),
+        created_at=datetime.fromisoformat(created_at),
+    )
+
+
+@shared_task(
     base=ReplayableTask, autoretry_for=(Exception,), retry_kwargs={"max_retries": 3}
 )
 def flag_addresses_from_ban(src_params: dict, bulk_launch_uuid: str = None):  # type: ignore[assignment]

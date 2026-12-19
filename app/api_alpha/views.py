@@ -1,5 +1,4 @@
 import binascii
-import logging
 import urllib.parse
 from typing import Any
 
@@ -44,11 +43,6 @@ from api_alpha.utils.rnb_doc import (
     get_status_list,
     rnb_doc,
 )
-from api_alpha.utils.sandbox_client import (
-    SandboxClient,
-    SandboxClientError,
-    has_sandbox_secret,
-)
 from batid.exceptions import (
     BANAPIDown,
     BANBadResultType,
@@ -74,8 +68,10 @@ from batid.services.organization import link_user_to_organization
 from batid.services.rnb_id import clean_rnb_id
 from batid.services.search_ads import ADSSearch
 from batid.services.user import (
+    close_sessions,
     get_user_id_b64,
     get_user_id_from_b64,
+    lock_if_password_unchanged,
     login_response_body,
 )
 from django.conf import settings
@@ -90,15 +86,11 @@ from django.shortcuts import get_object_or_404, redirect
 from django.utils.http import urlsafe_base64_decode
 from rest_framework import status, viewsets
 from rest_framework import status as http_status
-from rest_framework.authtoken.models import Token
 from rest_framework.authtoken.views import ObtainAuthToken
-from rest_framework.exceptions import AuthenticationFailed, NotFound, ParseError
+from rest_framework.exceptions import NotFound, ParseError
 from rest_framework.pagination import PageNumberPagination
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-
-logger = logging.getLogger(__name__)
 
 
 class BuildingGuessView(RNBLoggingMixin, APIView):
@@ -787,7 +779,7 @@ class RNBAuthToken(ObtainAuthToken):
             "post": {
                 "summary": "Connexion",
                 "description": LiteralStr(
-                    """Échange un identifiant et un mot de passe contre un jeton d'API.
+                    """Échange un identifiant et un mot de passe contre un identifiant de session.
 
 Si le compte a configuré une application d'authentification, le champ `otp` est requis : code à 6 chiffres de l'application ou l'un des codes de secours.
                 """
@@ -836,88 +828,23 @@ Si le compte a configuré une application d'authentification, le champ `otp` est
         serializer.is_valid(raise_exception=True)
         user = serializer.validated_data["user"]
 
-        outcome = login_mfa_outcome(user=user, otp=request.data.get("otp"))
-        if isinstance(outcome, MFAError):
-            return mfa_error_response(outcome)
+        # Second factor checked and session opened under the lock: see
+        # lock_if_password_unchanged
+        with transaction.atomic():
+            if not lock_if_password_unchanged(user):
+                # Changed since checked: checked again against the new password
+                serializer = self.get_serializer(data=request.data)
+                serializer.is_valid(raise_exception=True)
+                user = serializer.validated_data["user"]
 
-        body = login_response_body(user)
+            outcome = login_mfa_outcome(user=user, otp=request.data.get("otp"))
+            if isinstance(outcome, MFAError):
+                return mfa_error_response(outcome)
+
+            body = login_response_body(user)
         if outcome == LoginMFAOutcome.SETUP_SUGGESTED:
             body["mfa_setup_suggested"] = True
         return Response(body)
-
-
-class SandboxAuthenticationError(AuthenticationFailed):
-    pass
-
-
-def sandbox_only(func):
-    def wrapper(self, request, *args, **kwargs):
-        if settings.ENVIRONMENT != "sandbox":
-            print("Sandbox only endpoint called in non-sandbox environment")
-            raise NotFound()
-
-        if not has_sandbox_secret(request):
-            raise SandboxAuthenticationError()
-        return func(self, request, *args, **kwargs)
-
-    return wrapper
-
-
-class GetUserToken(APIView):
-    @sandbox_only
-    def get(self, request, user_email_b64):
-        user_email = urlsafe_base64_decode(user_email_b64).decode()
-        # A production account that was never mirrored here is a "not found",
-        # not a server error: production turns it into a reported gap.
-        user = get_object_or_404(User, email__iexact=user_email)
-        try:
-            token = Token.objects.get(user=user)
-        except Token.DoesNotExist:
-            token = None
-        return Response({"token": token.key if token else None})
-
-
-class GetCurrentUserTokens(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request) -> Response:
-        user = request.user
-        token = Token.objects.get(
-            user=user
-        )  # Exists because it's used to authenticate the request
-
-        sandbox_token = self._get_sandbox_token(user.email)
-
-        return Response(
-            {
-                "production_token": token.key if token else None,
-                "sandbox_token": sandbox_token,
-            }
-        )
-
-    def _get_sandbox_token(self, user_email: str) -> str | None:
-        if not settings.HAS_SANDBOX:
-            return None
-
-        try:
-            return SandboxClient().get_user_token(user_email)
-        except SandboxClientError as error:
-            # Answering without a token is the right call either way: the user
-            # sees their production token instead of an error page. But the two
-            # causes are not equivalent, and swallowing them both is what let a
-            # mirroring gap go unnoticed for months.
-            if error.status_code == http_status.HTTP_404_NOT_FOUND:
-                logger.warning(
-                    "User %s has no sandbox account: they were never mirrored",
-                    user_email,
-                )
-                sentry_sdk.capture_message(
-                    "A production user has no sandbox account", level="warning"
-                )
-            else:
-                logger.exception("Failed to fetch the sandbox token of %s", user_email)
-                sentry_sdk.capture_exception(error)
-            return None
 
 
 class DiffusionDatabaseView(APIView):
@@ -1069,8 +996,10 @@ class ChangePassword(APIView):
         except ValidationError as e:
             return JsonResponse({"error": e.messages}, status=400)
 
-        # We change the password
-        user.set_password(password)
-        user.save()
+        # API keys are kept
+        with transaction.atomic():
+            user.set_password(password)
+            user.save()
+            close_sessions(user)
 
         return Response(None, status=204)

@@ -1,7 +1,7 @@
 import base64
 
 from django.contrib.auth.models import User
-from rest_framework.authtoken.models import Token
+from knox.models import AuthToken
 
 
 def get_user_id_b64(user: User) -> str:
@@ -31,14 +31,36 @@ def get_user_organization_name(user: User) -> str | None:
 
 
 def login_response_body(user: User) -> dict:
-    """Body returned to a client that just logged in: its API token and identity."""
-    token, _ = Token.objects.get_or_create(user=user)
+    """Body returned to a client that just logged in: a new session id and its
+    identity. Each login opens its own session."""
+    _, session_id = AuthToken.objects.create(user=user)
     return {
         "id": user.id,  # type: ignore[attr-defined]
-        "token": token.key,
+        "token": session_id,
         "username": user.username,
         "groups": [group.name for group in user.groups.all()],
     }
+
+
+def lock_if_password_unchanged(user: User) -> bool:
+    """Lock the user row until the end of the transaction; False when the password
+    changed since `user` was read.
+
+    A login checks the password, then opens its session under this lock: a password
+    change or an app activation, which closes the sessions, then waits for it to
+    commit, or this check sees the new password.
+    """
+    current_password = (
+        User.objects.select_for_update()
+        .values_list("password", flat=True)
+        .get(pk=user.pk)
+    )
+    return current_password == user.password
+
+
+def close_sessions(user: User) -> None:
+    """Close every site session of the user. API keys are kept."""
+    AuthToken.objects.filter(user=user).delete()
 
 
 def check_and_increment_contribution_count(user: User | None) -> None:
