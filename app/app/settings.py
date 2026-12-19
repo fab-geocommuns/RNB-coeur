@@ -44,6 +44,8 @@ ENVIRONMENT = os.environ["DJANGO_ENV"]  # This is mandatory
 HAS_SANDBOX = str(os.environ.get("HAS_SANDBOX", default="false")) == "true"
 SANDBOX_URL = os.environ.get("SANDBOX_URL", default=None)
 SANDBOX_SECRET_TOKEN = os.environ.get("SANDBOX_SECRET_TOKEN", default=None)
+# Shared with the RNB site: proves that X-Site-Client-IP comes from its relay.
+SITE_PROXY_SECRET = os.environ.get("SITE_PROXY_SECRET")
 
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOST").split(" ")  # type: ignore[union-attr]
 CSRF_TRUSTED_ORIGINS = os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS").split(" ")  # type: ignore[union-attr]
@@ -114,6 +116,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "batid.middlewares.SiteProxyClientIPMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.locale.LocaleMiddleware",
