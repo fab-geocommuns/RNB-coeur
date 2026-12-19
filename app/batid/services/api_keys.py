@@ -11,6 +11,9 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
+from rest_framework.authtoken.models import Token
+
+LEGACY_KEY_NAME = "Clé historique"
 
 
 class ApiKeyOrigin(StrEnum):
@@ -72,6 +75,27 @@ def delete_api_key(*, user: User, key_id: int) -> bool:
     """Delete one of the user's keys; False when the user has no key with this id."""
     deleted, _ = ApiKey.objects.filter(user=user, pk=key_id).delete()
     return deleted > 0
+
+
+def copy_legacy_tokens(*, since: datetime) -> int:
+    """Copy as API keys the DRF tokens created since `since` and not copied yet.
+
+    Catches the tokens the previous code created during the deploy, after the copy
+    migration. Bounded by date: a legacy key its owner deleted is never copied back.
+    """
+    copied_digests = set(ApiKey.objects.values_list("digest", flat=True))
+    new_keys = [
+        ApiKey(
+            user_id=token.user_id,
+            name=LEGACY_KEY_NAME,
+            digest=hash_key(token.key),
+            created_at=token.created,
+        )
+        for token in Token.objects.filter(created__gte=since)
+        if hash_key(token.key) not in copied_digests
+    ]
+    ApiKey.objects.bulk_create(new_keys)
+    return len(new_keys)
 
 
 def notify_owner_after_commit(
