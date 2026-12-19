@@ -9,7 +9,7 @@ import sentry_sdk
 from api_alpha.endpoints.auth.pro_connect import issue_login_code
 from batid.services.user import get_user_id_b64
 from batid.tasks import create_sandbox_user
-from batid.tests.factories.users import ContributorUserFactory
+from batid.tests.factories.users import ContributorUserFactory, create_api_key_for
 from batid.tests.helpers import capture_sentry
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
@@ -24,7 +24,7 @@ from django.db import (
 )
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import URLPattern, get_resolver
-from rest_framework.authtoken.models import Token
+from knox.models import AuthToken
 from sentry_sdk.integrations.redis import RedisIntegration
 
 from app.sentry import _scrub, keep_user_id_only
@@ -126,7 +126,7 @@ class SentryPrivacyTest(TestCase):
         self.user = ContributorUserFactory(
             username="canaryname", email="canary@example.test"
         )
-        self.api_key = Token.objects.get(user=self.user).key
+        self.api_key = create_api_key_for(self.user)
         self.transport = capture_sentry(self)
 
     def _assert_not_sent(self, *values: str) -> str:
@@ -264,19 +264,21 @@ class SentryPrivacyTest(TestCase):
     @override_settings(HAS_SANDBOX=True, SANDBOX_URL="http://127.0.0.1:9")
     def test_sandbox_unreachable(self):
         """
-        Input: a user asks for their keys, nothing listens at the sandbox's
-        address, whose URL holds the e-mail in base64.
-        Expected: one error, without the e-mail, its base64 form or the API key.
+        Input: a user asks for their sandbox keys, nothing listens at the
+        sandbox's address, whose URL holds the e-mail in base64.
+        Expected: one error, without the e-mail, its base64 form or the session
+        id.
         """
+        _, session_id = AuthToken.objects.create(user=self.user)
         self._call(
             RequestFactory().get(
-                "/api/alpha/auth/users/me/tokens",
-                headers={"authorization": f"Token {self.api_key}"},
+                "/api/alpha/auth/users/me/sandbox_api_keys/",
+                headers={"authorization": f"Token {session_id}"},
             )
         )
 
         # "Y2FuYXJ5" is "canary" in base64.
-        self._assert_not_sent("canary", "Y2FuYXJ5", self.api_key)
+        self._assert_not_sent("canary", "Y2FuYXJ5", session_id)
         self.assertEqual(len(self.transport.payloads("event")), 1)
 
     def test_outgoing_call(self):

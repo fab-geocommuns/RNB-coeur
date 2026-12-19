@@ -5,12 +5,12 @@ from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
 from api_alpha.endpoints.auth.pro_connect import issue_login_code
-from batid.models import ProConnectIdentity
-from batid.tests.factories.users import ContributorUserFactory
+from batid.models import ApiKey, ProConnectIdentity
+from batid.tests.factories.users import ContributorUserFactory, create_api_key_for
 from django.core import signing
 from django.test import override_settings
 from freezegun import freeze_time
-from rest_framework.authtoken.models import Token
+from knox.models import AuthToken
 from rest_framework.test import APITestCase
 
 FAKE_OIDC_CONFIG = {
@@ -205,9 +205,10 @@ class CallbackTest(APITestCase):
         self, mock_exchange, mock_verify, mock_userinfo, mock_siren
     ):
         """Input: callback with unknown sub and email, then the returned code POSTed to /exchange/.
-        Expected: User + UserProfile + ProConnectIdentity + Token + Contributors group are created,
-        the redirect carries only a one-time code (no token, user_id, username),
-        and the exchange returns the user's id, token and groups."""
+        Expected: User + UserProfile + ProConnectIdentity + Contributors group are created,
+        no API key, the redirect carries only a one-time code (no token, user_id,
+        username), and the exchange returns the user's id, a new session id and groups.
+        """
         from django.contrib.auth.models import Group, User
 
         Group.objects.get_or_create(name="Contributors")
@@ -232,7 +233,7 @@ class CallbackTest(APITestCase):
         self.assertTrue(hasattr(user, "pro_connect"))
         self.assertEqual(user.pro_connect.sub, "pro-connect-sub-123")
         self.assertEqual(user.pro_connect.siret, "13002526500013")
-        self.assertTrue(Token.objects.filter(user=user).exists())
+        self.assertFalse(ApiKey.objects.filter(user=user).exists())
 
         exchange = self.client.post(
             "/api/alpha/auth/pro_connect/exchange/",
@@ -243,7 +244,9 @@ class CallbackTest(APITestCase):
         data = exchange.json()
         self.assertEqual(data["id"], user.id)
         self.assertEqual(data["groups"], ["Contributors"])
-        self.assertEqual(data["token"], Token.objects.get(user=user).key)
+        session = AuthToken.objects.get(user=user)
+        self.assertTrue(data["token"].startswith("session_"))
+        self.assertEqual(session.token_key, data["token"][:15])
 
     @mock.patch(
         "api_alpha.endpoints.auth.pro_connect.fetch_userinfo",
@@ -758,8 +761,8 @@ class LogoutTest(APITestCase):
         ProConnectIdentity.objects.create(
             user=user, sub="sub-123", last_id_token="the-id-token"
         )
-        token = Token.objects.get(user=user)
-        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        _, session_id = AuthToken.objects.create(user=user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {session_id}")
 
         response = self.client.get(
             "/api/alpha/auth/pro_connect/logout/",
@@ -774,8 +777,8 @@ class LogoutTest(APITestCase):
     def test_logout_without_pro_connect_identity(self):
         """Authenticated user without ProConnectIdentity → 400."""
         user = ContributorUserFactory(is_active=True)
-        token = Token.objects.get(user=user)
-        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        _, session_id = AuthToken.objects.create(user=user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {session_id}")
 
         response = self.client.get(
             "/api/alpha/auth/pro_connect/logout/",
@@ -783,6 +786,21 @@ class LogoutTest(APITestCase):
         )
 
         self.assertEqual(response.status_code, 400)
+
+    def test_logout_refuses_an_api_key(self):
+        """
+        Input: a user with a ProConnect identity calls the logout with an API key.
+        Expected: 403, no redirect to Pro Connect.
+        """
+        user = ContributorUserFactory(is_active=True)
+        ProConnectIdentity.objects.create(
+            user=user, sub="sub-123", last_id_token="the-id-token"
+        )
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {create_api_key_for(user)}")
+
+        response = self.client.get("/api/alpha/auth/pro_connect/logout/")
+
+        self.assertEqual(response.status_code, 403)
 
 
 class LogoutCallbackTest(APITestCase):
@@ -1014,17 +1032,19 @@ class ExchangeTest(APITestCase):
 
     def test_valid_code_returns_login_payload(self):
         """Input: a freshly issued code.
-        Expected: 200 with exactly {id, token, username, groups}, as /login/ returns."""
+        Expected: 200 with exactly {id, token, username, groups}, as /login/ returns,
+        the token being a new session id."""
         code = issue_login_code(self.user)
 
         response = self._exchange({"code": code})
 
         self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertTrue(body.pop("token").startswith("session_"))
         self.assertEqual(
-            response.json(),
+            body,
             {
                 "id": self.user.id,
-                "token": Token.objects.get(user=self.user).key,
                 "username": self.user.username,
                 "groups": [group.name for group in self.user.groups.all()],
             },

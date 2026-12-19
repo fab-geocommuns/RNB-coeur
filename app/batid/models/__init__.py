@@ -1,3 +1,4 @@
+from .api_key import *  # noqa
 from .building import *  # noqa
 from .contribution import *  # noqa
 from .email_notification import *  # noqa

@@ -3,6 +3,7 @@ from unittest import mock
 from urllib.parse import quote
 
 from batid.services.mfa import MFAChange
+from batid.tests.factories.users import create_api_key_for
 from batid.tests.helpers import assert_notified, current_code, wrong_code
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -13,7 +14,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
 from django_otp.plugins.otp_totp.models import TOTPDevice
-from rest_framework.authtoken.models import Token
+from knox.models import AuthToken
 from rest_framework.test import APITestCase
 
 from app.mfa_enforcement import MFAEnforcement
@@ -250,7 +251,8 @@ class MFAEnrollmentTest(APITestCase):
 
     def test_confirm_login_code_opens_one_session(self):
         """Login code returned by confirm, exchanged twice: the first exchange
-        answers 200 with the user's token, the second 400 invalid_code."""
+        answers 200 with a new session id that authenticates, the second 400
+        invalid_code."""
         self.setup_app()
         code = self.confirm(otp=current_code(self.pending_device())).json()[
             "login_code"
@@ -260,7 +262,7 @@ class MFAEnrollmentTest(APITestCase):
         second = self.exchange(code)
 
         self.assertEqual(first.status_code, 200)
-        self.assertEqual(first.json()["token"], Token.objects.get(user=self.user).key)
+        self.assertEqual(self.status_code(first.json()["token"]), 200)
         self.assertEqual(first.json()["username"], "jdupont")
         self.assertEqual(second.status_code, 400)
         self.assertEqual(second.json()["error"], "invalid_code")
@@ -279,32 +281,37 @@ class MFAEnrollmentTest(APITestCase):
             f"pro_connect_login_code:{code}", self.user.pk, timeout=600
         )
 
-    def test_confirm_revokes_the_previous_token(self):
-        """Token created before the app is confirmed (a session opened with the
-        password alone): refused with 401 once confirm answers 200."""
-        old_token = Token.objects.create(user=self.user)
+    def status_code(self, credential: str) -> int:
+        """Status of an authenticated call made with this session id or API key."""
+        return self.client.get(
+            "/api/alpha/auth/mfa/status/", HTTP_AUTHORIZATION=f"Token {credential}"
+        ).status_code
+
+    def test_confirm_closes_the_sessions_and_keeps_the_keys(self):
+        """
+        Input: a session opened with the password alone and an API key, then the
+        app is confirmed (200).
+        Expected: the session gets 401, the API key still gets 200.
+        """
+        _, session_id = AuthToken.objects.create(user=self.user)
+        api_key = create_api_key_for(self.user)
         self.setup_app()
 
         response = self.confirm(otp=current_code(self.pending_device()))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            self.client.get(
-                "/api/alpha/auth/users/me/tokens",
-                HTTP_AUTHORIZATION=f"Token {old_token.key}",
-            ).status_code,
-            401,
-        )
+        self.assertEqual(self.status_code(session_id), 401)
+        self.assertEqual(self.status_code(api_key), 200)
 
-    def test_refused_confirm_keeps_the_token(self):
-        """Confirm with a wrong code: 401 and the existing token still works."""
-        token = Token.objects.create(user=self.user)
+    def test_refused_confirm_keeps_the_sessions(self):
+        """Confirm with a wrong code: 401 and the existing session still works."""
+        _, session_id = AuthToken.objects.create(user=self.user)
         self.setup_app()
 
         response = self.confirm(otp=wrong_code(self.pending_device()))
 
         self.assertEqual(response.status_code, 401)
-        self.assertTrue(Token.objects.filter(key=token.key).exists())
+        self.assertEqual(self.status_code(session_id), 200)
 
     def test_confirm_code_with_spaces(self):
         """Setup, then confirm with the current code split by spaces and wrapped in
@@ -365,8 +372,9 @@ class MFAEnrollmentTest(APITestCase):
     def test_enrollment_journey_when_required(self):
         """REQUIRED, user without app: /login/ answers 401 mfa_setup_required; setup
         then confirm with the first code answer 200 with a login code and 10 backup
-        codes; /login/ with one of these backup codes then answers 200 with the token
-        the login code is exchanged for, and no mfa_setup_suggested key."""
+        codes; the login code opens a session; /login/ with one of these backup
+        codes then answers 200 with another session, and no mfa_setup_suggested
+        key."""
         response = self.login()
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.json()["error"], "mfa_setup_required")
@@ -377,12 +385,14 @@ class MFAEnrollmentTest(APITestCase):
         body = response.json()
         self.assertEqual(len(body["backup_codes"]), 10)
 
-        token = self.exchange(body["login_code"]).json()["token"]
+        session_id = self.exchange(body["login_code"]).json()["token"]
 
         response = self.login(otp=body["backup_codes"][0])
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["token"], token)
+        self.assertTrue(session_id.startswith("session_"))
+        self.assertTrue(response.json()["token"].startswith("session_"))
+        self.assertNotEqual(response.json()["token"], session_id)
         self.assertNotIn("mfa_setup_suggested", response.json())
 
     @override_settings(MFA_ENFORCEMENT=MFAEnforcement.OFF)
@@ -400,12 +410,12 @@ class MFAStatusTest(APITestCase):
         self.user = User.objects.create_user(
             username="jdupont", email="jdupont@exemple.fr", password=PASSWORD
         )
-        self.token = Token.objects.create(user=self.user)
+        self.api_key = create_api_key_for(self.user)
 
     def status(self):
         return self.client.get(
             "/api/alpha/auth/mfa/status/",
-            HTTP_AUTHORIZATION=f"Token {self.token.key}",
+            HTTP_AUTHORIZATION=f"Token {self.api_key}",
         )
 
     def test_configured_with_a_confirmed_app(self):

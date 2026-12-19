@@ -3,8 +3,7 @@ from unittest import mock
 
 from api_alpha.tests.utils import coordinates_almost_equal
 from batid.models import Address, Building, Contribution
-from batid.tests.factories.users import ContributorUserFactory
-from rest_framework.authtoken.models import Token
+from batid.tests.factories.users import ContributorUserFactory, create_api_key_for
 from rest_framework.test import APITestCase
 
 
@@ -13,8 +12,9 @@ class BuildingMergeTest(APITestCase):
         self.user = ContributorUserFactory(
             first_name="Robert", last_name="Dylan", username="bob"
         )
-        token = Token.objects.get(user=self.user)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+        self.client.credentials(
+            HTTP_AUTHORIZATION="Token " + create_api_key_for(self.user)
+        )
 
         self.adr1 = Address.objects.create(cle_interop="cle_interop_1")
         self.adr2 = Address.objects.create(cle_interop="cle_interop_2")

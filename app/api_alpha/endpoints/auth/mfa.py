@@ -92,8 +92,8 @@ LOGIN_BODY_PROPERTIES = {
     "id": {"type": "integer", "example": 12},
     "token": {
         "type": "string",
-        "description": "Jeton d'API à envoyer dans l'en-tête `Authorization: Token <jeton>`.",
-        "example": "9944b09199c62bcf9418ad846dd0e4bbdfc6ee4b",
+        "description": "Identifiant d'une nouvelle session, à envoyer dans l'en-tête `Authorization: Token <identifiant>`. La session est fermée après 30 jours sans utilisation. Pour un script, préférez une clé d'API créée dans « Mes clés d'API ».",
+        "example": "session_4f1c2a9e0b7d3c58a6e2f19d0c4b7a83e5d2f6a1b9c0e7d4f3a2b1c0d9e8f7a6",
     },
     "username": {"type": "string", "example": "jdupont"},
     "groups": {
@@ -259,7 +259,7 @@ class MFAConfirmView(MFAView):
         {
             "post": {
                 "summary": "Confirmation de la double authentification",
-                "description": "Confirme l'application d'authentification avec son premier code et renvoie 10 codes de secours, affichés une seule fois. Le jeton d'API du compte est renouvelé : l'ancien est refusé.",
+                "description": "Confirme l'application d'authentification avec son premier code et renvoie 10 codes de secours, affichés une seule fois. Les sessions ouvertes du compte sont fermées ; ses clés d'API restent valables.",
                 "operationId": "confirmMFA",
                 **PASSWORD_AUTH_DOC,
                 "requestBody": NEW_APP_OTP_BODY_DOC,
@@ -273,7 +273,7 @@ class MFAConfirmView(MFAView):
                                     "properties": {
                                         "login_code": {
                                             "type": "string",
-                                            "description": f"Code à usage unique, valable {ENROLLMENT_LOGIN_CODE_TTL_SECONDS // 60} minutes, à échanger contre le nouveau jeton d'API avec `/auth/pro_connect/exchange/`.",
+                                            "description": f"Code à usage unique, valable {ENROLLMENT_LOGIN_CODE_TTL_SECONDS // 60} minutes, à échanger contre un identifiant de session avec `/auth/pro_connect/exchange/`.",
                                         },
                                         "backup_codes": BACKUP_CODES_PROPERTY,
                                     },
@@ -350,7 +350,7 @@ class MFAReplaceConfirmView(MFAView):
         {
             "post": {
                 "summary": "Confirmation du changement d'application d'authentification",
-                "description": "Confirme la nouvelle application d'authentification avec son premier code, supprime l'ancienne et renvoie 10 nouveaux codes de secours, affichés une seule fois : les anciens sont refusés. Le jeton d'API du compte ne change pas.",
+                "description": "Confirme la nouvelle application d'authentification avec son premier code, supprime l'ancienne et renvoie 10 nouveaux codes de secours, affichés une seule fois : les anciens sont refusés. Les sessions et les clés d'API du compte restent valables.",
                 "operationId": "replaceMFAConfirm",
                 **PASSWORD_AUTH_DOC,
                 "requestBody": NEW_APP_OTP_BODY_DOC,

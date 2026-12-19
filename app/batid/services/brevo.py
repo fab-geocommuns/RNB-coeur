@@ -15,6 +15,8 @@ class BrevoTemplate(IntEnum):
 
     REPORT_ACTIVITY = 75
     MFA_CHANGE = 77
+    # TODO(1160): id of the Brevo template created from 77 for the key creation email
+    API_KEY_CREATED = 0
 
 
 class BrevoError(Exception):
