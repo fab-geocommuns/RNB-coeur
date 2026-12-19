@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/3.0/ref/settings/
 """
 
 import os
+from datetime import timedelta
 
 import sentry_sdk
 from django.utils.csp import CSP
@@ -94,6 +95,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "rest_framework.authtoken",
+    "knox",
     "rest_framework_gis",
     "django.contrib.postgres",
     "corsheaders",
@@ -225,7 +227,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.TokenAuthentication"
+        "api_alpha.utils.authentication.RNBTokenAuthentication"
     ],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
@@ -247,6 +249,17 @@ REST_FRAMEWORK = {
     # (e.g. ADS buildings_operations) to avoid breaking API clients.
     # This format is deprecated and will be removed in DRF 3.20.
     "LIST_SERIALIZER_ERRORS_AS_DICT": False,
+}
+
+# Site sessions (one per login). API keys are the batid ApiKey model.
+REST_KNOX = {
+    # Closed after 30 days without an authenticated call
+    "TOKEN_TTL": timedelta(days=30),
+    "AUTO_REFRESH": True,
+    # Seconds: the expiry is written at most once an hour per session
+    "MIN_REFRESH_INTERVAL": 3600,
+    # Tells a session apart from an API key in the same Authorization header
+    "TOKEN_PREFIX": "session_",  # nosec B105: a public prefix, not a secret
 }
 
 if ENVIRONMENT in ("test", "development"):

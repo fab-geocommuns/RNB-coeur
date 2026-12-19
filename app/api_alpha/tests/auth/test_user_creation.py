@@ -6,11 +6,11 @@ from unittest import mock
 from urllib.parse import urlparse
 
 import altcha
+from batid.models import ApiKey
 from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.core import mail
 from django.core.exceptions import ImproperlyConfigured
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 CAPTCHA_SECRET = "test-secret"
@@ -67,11 +67,12 @@ class UserCreation(APITestCase):
         self.assertIsNotNone(julie.password)
         self.assertEqual(julie.username, "juju")
         self.assertEqual(julie.profile.job_title, "responsable SIG")
-        # Julie is a contributor and has a token
+        # Julie is a contributor
         self.assertTrue(
             julie.groups.filter(name=settings.CONTRIBUTORS_GROUP_NAME).exists()
         )
-        self.assertTrue(Token.objects.filter(user=julie).exists)
+        # Keys are created by the user on "Mes clés d'API", not at signup
+        self.assertFalse(ApiKey.objects.filter(user=julie).exists())
 
         # the user is not active yet
         self.assertFalse(julie.is_active)
@@ -509,11 +510,12 @@ class UserCreation(APITestCase):
         self.assertIsNotNone(julie.password)
         self.assertEqual(julie.username, "juju")
         self.assertEqual(julie.profile.job_title, None)
-        # Julie is a contributor and has a token
+        # Julie is a contributor
         self.assertTrue(
             julie.groups.filter(name=settings.CONTRIBUTORS_GROUP_NAME).exists()
         )
-        self.assertTrue(Token.objects.filter(user=julie).exists)
+        # Keys are created by the user on "Mes clés d'API", not at signup
+        self.assertFalse(ApiKey.objects.filter(user=julie).exists())
 
         # the user is not active yet
         self.assertFalse(julie.is_active)

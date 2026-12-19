@@ -31,7 +31,6 @@ from django.contrib.gis.geos import GEOSGeometry
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
-from rest_framework.authtoken.models import Token
 from rest_framework.validators import UniqueValidator
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
 
@@ -838,7 +837,6 @@ class UserSerializer(serializers.ModelSerializer):
         group = Group.objects.get(name=settings.CONTRIBUTORS_GROUP_NAME)
         user.groups.add(group)
         user.save()
-        Token.objects.get_or_create(user=user)
 
         if not user.is_active:
             transaction.on_commit(lambda: send_user_email_with_activation_link(user))

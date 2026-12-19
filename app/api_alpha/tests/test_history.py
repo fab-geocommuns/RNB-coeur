@@ -8,11 +8,10 @@ from batid.models import (
     Organization,
     UserProfile,
 )
-from batid.tests.factories.users import ContributorUserFactory
+from batid.tests.factories.users import ContributorUserFactory, create_api_key_for
 from django.contrib.auth.models import User
 from django.test import override_settings
 from django.utils.timezone import now
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 
@@ -37,8 +36,7 @@ class SingleBuildingHistoryTest(APITestCase):
         profile.organization = org
         profile.save(update_fields=["organization"])
 
-        token = Token.objects.get(user=user)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + create_api_key_for(user))
 
         # We need some addresses
         Address.objects.create(
