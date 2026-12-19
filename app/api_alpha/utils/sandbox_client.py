@@ -107,5 +107,6 @@ class SandboxClient:
 
 
 def _api_keys_path(user_email: str) -> str:
-    email_b64 = base64.b64encode(user_email.encode("utf-8")).decode("utf-8")
+    # URL-safe: a "/" of standard base64 would add a path segment
+    email_b64 = base64.urlsafe_b64encode(user_email.encode("utf-8")).decode("utf-8")
     return f"auth/users/{email_b64}/api_keys/"

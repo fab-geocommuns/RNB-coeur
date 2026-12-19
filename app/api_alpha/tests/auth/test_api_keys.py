@@ -1,10 +1,9 @@
-import base64
 import json
 from datetime import timedelta
 from unittest import mock
 
 import requests
-from api_alpha.utils.sandbox_client import SandboxClientError
+from api_alpha.utils.sandbox_client import SandboxClientError, _api_keys_path
 from batid.models import ApiKey
 from batid.services.api_keys import ApiKeyEnvironment, ApiKeyOrigin, hash_key
 from batid.tests.factories.users import UserFactory, create_api_key_for
@@ -319,9 +318,8 @@ class MySandboxApiKeysTest(ApiKeyTestCase):
 
 
 def _sandbox_url(email: str) -> str:
-    return (
-        f"/api/alpha/auth/users/{base64.b64encode(email.encode()).decode()}/api_keys/"
-    )
+    # Built like production's client builds it
+    return f"/api/alpha/{_api_keys_path(email)}"
 
 
 @override_settings(ENVIRONMENT="sandbox", SANDBOX_SECRET_TOKEN=SANDBOX_SECRET)
@@ -356,6 +354,20 @@ class SandboxUserApiKeysTest(APITestCase):
         self.assertNotIn("key", listed.json()[0])
         self.assertEqual(deleted.status_code, 204)
         self.assertEqual(self.client.get(url).json(), [])
+
+    def test_email_whose_base64_holds_a_slash(self):
+        """
+        Input: an account whose email, aa?@example.fr, gives a "/" in standard
+        base64; its keys listed.
+        Expected: 200 with its key.
+        """
+        user = UserFactory(email="aa?@example.fr")
+        create_api_key_for(user)
+
+        response = self.client.get(_sandbox_url(user.email))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()), 1)
 
     def test_unknown_account(self):
         """Input: an email the sandbox does not know. Expected: 404

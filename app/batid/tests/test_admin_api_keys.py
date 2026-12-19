@@ -1,13 +1,17 @@
 import re
 from unittest import mock
 
+from batid.admin import ApiKeyAdmin
 from batid.models import ApiKey
 from batid.services.api_keys import ApiKeyOrigin, hash_key
 from batid.tests.factories.users import create_api_key_for
 from batid.tests.helpers import login_with_otp
+from django.contrib import admin
 from django.contrib.auth.models import User
 from django.contrib.messages import get_messages
+from django.db import transaction
 from django.test import TestCase
+from django.utils import timezone
 from knox.models import AuthToken
 
 
@@ -52,6 +56,43 @@ class ApiKeyAdminTest(TestCase):
             )
         change_page = self.client.get(f"/admin/batid/apikey/{api_key.pk}/change/")
         self.assertNotContains(change_page, api_key.digest)
+
+    def test_rename_of_a_key_deleted_meanwhile_does_not_bring_it_back(self):
+        """
+        Input: Django Admin renames a key its owner deleted after the change page
+        read it.
+        Expected: the save fails and the key stays deleted.
+        """
+        key = create_api_key_for(self.user)
+        api_key = ApiKey.objects.get(user=self.user)
+        ApiKey.objects.filter(pk=api_key.pk).delete()
+        api_key.name = "Renommée"
+
+        with self.assertRaises(ApiKey.NotUpdated), transaction.atomic():
+            ApiKeyAdmin(ApiKey, admin.site).save_model(
+                request=None, obj=api_key, form=None, change=True
+            )
+
+        self.assertFalse(ApiKey.objects.filter(digest=hash_key(key)).exists())
+
+    def test_rename_keeps_the_last_use(self):
+        """
+        Input: Django Admin renames a key used after the change page read it.
+        Expected: the new name, and the last use recorded meanwhile.
+        """
+        create_api_key_for(self.user)
+        api_key = ApiKey.objects.get(user=self.user)
+        used_at = timezone.now()
+        ApiKey.objects.filter(pk=api_key.pk).update(last_used_at=used_at)
+        api_key.name = "Renommée"
+
+        ApiKeyAdmin(ApiKey, admin.site).save_model(
+            request=None, obj=api_key, form=None, change=True
+        )
+
+        api_key.refresh_from_db()
+        self.assertEqual(api_key.name, "Renommée")
+        self.assertEqual(api_key.last_used_at, used_at)
 
     def test_drf_tokens_page_is_gone(self):
         """Input: the DRF tokens admin page. Expected: 404."""
