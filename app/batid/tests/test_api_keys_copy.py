@@ -85,15 +85,11 @@ class LegacyKeyDeletionTest(APITestCase):
 
     def test_deleted_legacy_key_stays_deleted(self):
         """
-        Input: a DRF token created during the deploy and copied by migration 0168,
-        its copy deleted by its owner on the site, then the catch-up command.
+        Input: a DRF token copied by migration 0168, its copy deleted by its owner on
+        the site, then the catch-up command.
         Expected: 204, the DRF token is deleted too, and the command copies nothing.
         """
-        applied = MigrationRecorder.Migration.objects.get(
-            app="batid", name="0168_copy_legacy_tokens"
-        ).applied
         token = Token.objects.create(user=self.user)
-        Token.objects.filter(pk=token.pk).update(created=applied)
         copy_migration.copy_legacy_tokens(apps, None)
 
         response = self.delete_key(ApiKey.objects.get(user=self.user))
@@ -128,30 +124,37 @@ class CopyLegacyApiKeysCommandTest(APITestCase):
         call_command("copy_legacy_api_keys", stdout=out)
         return out.getvalue()
 
-    def test_copies_only_tokens_created_during_the_deploy(self):
+    def test_copies_every_token_not_copied_yet(self):
         """
-        Input: a token created after migration 0168 was recorded, and one created a
-        day before it whose copy its owner deleted; the command runs twice.
-        Expected: the first run copies the recent token only, the second copies
+        Input: a token copied by migration 0168, a token created after the migration
+        was recorded, and a token created an hour before that record but committed
+        after the migration read the tokens; the command runs twice.
+        Expected: the first run copies the last two tokens, the second copies
         nothing.
         """
         applied = MigrationRecorder.Migration.objects.get(
             app="batid", name="0168_copy_legacy_tokens"
         ).applied
-        recent = Token.objects.create(
+        copied = Token.objects.create(
             user=User.objects.create_user(username="a", email="a@exemple.fr")
         )
-        old = Token.objects.create(
+        copy_migration.copy_legacy_tokens(apps, None)
+        recent = Token.objects.create(
             user=User.objects.create_user(username="b", email="b@exemple.fr")
         )
-        Token.objects.filter(pk=old.pk).update(created=applied - timedelta(days=1))
+        late_commit = Token.objects.create(
+            user=User.objects.create_user(username="c", email="c@exemple.fr")
+        )
+        Token.objects.filter(pk=late_commit.pk).update(
+            created=applied - timedelta(hours=1)
+        )
 
         first = self.run_command()
         second = self.run_command()
 
-        self.assertEqual(
-            list(ApiKey.objects.values_list("digest", flat=True)),
-            [hash_key(recent.key)],
+        self.assertCountEqual(
+            ApiKey.objects.values_list("digest", flat=True),
+            [hash_key(token.key) for token in (copied, recent, late_commit)],
         )
-        self.assertIn("1 legacy token(s) copied", first)
+        self.assertIn("2 legacy token(s) copied", first)
         self.assertIn("0 legacy token(s) copied", second)

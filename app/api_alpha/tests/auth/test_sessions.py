@@ -1,4 +1,5 @@
 import threading
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import timedelta
 from unittest import mock
 
@@ -293,7 +294,8 @@ class LoginDuringTwoFactorActivationTest(TransactionTestCase):
         Input: a password login whose second factor check passes while the account
         has no app, then the app activation confirmed by another request before the
         login opens its session.
-        Expected: the account has no session left.
+        Expected: the login answers 200, the activation returns backup codes, and
+        the account has no session left.
         """
         cache.clear()
         user = User.objects.create_user(
@@ -311,7 +313,7 @@ class LoginDuringTwoFactorActivationTest(TransactionTestCase):
 
         def login():
             try:
-                APIClient().post(
+                return APIClient().post(
                     "/api/alpha/login/",
                     {"username": "jdupont", "password": PASSWORD},
                     format="json",
@@ -321,7 +323,7 @@ class LoginDuringTwoFactorActivationTest(TransactionTestCase):
 
         def activate():
             try:
-                confirm_enrollment(user=user, otp=current_code(device))
+                return confirm_enrollment(user=user, otp=current_code(device))
             finally:
                 connection.close()
 
@@ -330,17 +332,19 @@ class LoginDuringTwoFactorActivationTest(TransactionTestCase):
             mock.patch(
                 "api_alpha.views.login_mfa_outcome", side_effect=check_then_wait
             ),
+            ThreadPoolExecutor(max_workers=2) as executor,
         ):
-            login_thread = threading.Thread(target=login)
-            login_thread.start()
+            login_future = executor.submit(login)
             self.assertTrue(checked.wait(5))
-            activation_thread = threading.Thread(target=activate)
-            activation_thread.start()
+            activation_future = executor.submit(activate)
             # Long enough for an activation that does not wait for the login to end
-            activation_thread.join(1)
+            wait([activation_future], timeout=1)
             resume.set()
-            login_thread.join(10)
-            activation_thread.join(10)
+            # result() raises what the thread raised
+            login_response = login_future.result(timeout=10)
+            backup_codes = activation_future.result(timeout=10)
 
+        self.assertEqual(login_response.status_code, 200)
+        self.assertIsInstance(backup_codes, list)
         self.assertTrue(TOTPDevice.objects.filter(user=user, confirmed=True).exists())
         self.assertFalse(AuthToken.objects.filter(user=user).exists())
