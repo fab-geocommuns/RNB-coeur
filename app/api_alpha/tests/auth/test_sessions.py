@@ -1,17 +1,23 @@
+import threading
 from datetime import timedelta
+from unittest import mock
 
 from api_alpha.endpoints.auth.pro_connect import issue_login_code
-from batid.services.user import get_user_id_b64
+from batid.services.mfa import confirm_enrollment, login_mfa_outcome, start_enrollment
+from batid.services.user import close_sessions, get_user_id_b64
 from batid.tests.factories.users import create_api_key_for
 from batid.tests.helpers import current_code
+from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
 from django.core.cache import cache
-from django.test import override_settings
+from django.db import connection
+from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 from django_otp.plugins.otp_totp.models import TOTPDevice
+from knox.auth import TokenAuthentication as KnoxTokenAuthentication
 from knox.models import AuthToken
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 
 from app.mfa_enforcement import MFAEnforcement
 
@@ -142,6 +148,63 @@ class SessionTest(APITestCase):
             self.assertEqual(self.get(STATUS_URL, session_id).status_code, 401)
         self.assertEqual(self.get(STATUS_URL, self.api_key).status_code, 200)
 
+    def test_password_changed_during_login_opens_no_session(self):
+        """
+        Input: a login whose password is checked, then changed with the sessions
+        closed by another request, before the login opens its session.
+        Expected: 400 as for a wrong password, and the account has no session.
+        """
+
+        def check_then_change_password(*args, **kwargs):
+            checked_user = authenticate(*args, **kwargs)
+            # Changed once, right after the first check
+            if checked_user is not None:
+                changed = User.objects.get(pk=checked_user.pk)
+                changed.set_password("An0ther-Passw0rd-7y!")
+                changed.save()
+                close_sessions(changed)
+            return checked_user
+
+        with mock.patch(
+            "rest_framework.authtoken.serializers.authenticate",
+            side_effect=check_then_change_password,
+        ):
+            response = self.client.post(
+                "/api/alpha/login/",
+                {"username": "jdupont", "password": PASSWORD},
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(AuthToken.objects.filter(user=self.user).exists())
+
+    def test_session_closed_while_its_expiry_is_pushed_back(self):
+        """
+        Input: a session due for an expiry push, closed by a logout between its
+        lookup and the push.
+        Expected: 401 "Token non valide.", not a server error.
+        """
+        auth_token, session_id = AuthToken.objects.create(user=self.user)
+        AuthToken.objects.filter(pk=auth_token.pk).update(
+            expiry=timezone.now() + timedelta(days=10)
+        )
+        renew_token = KnoxTokenAuthentication.renew_token
+
+        def close_then_renew(authentication, token):
+            AuthToken.objects.filter(pk=token.pk).delete()
+            renew_token(authentication, token)
+
+        with mock.patch.object(
+            KnoxTokenAuthentication,
+            "renew_token",
+            autospec=True,
+            side_effect=close_then_renew,
+        ):
+            response = self.get(STATUS_URL, session_id)
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json(), {"detail": "Token non valide."})
+
     def test_expired_session_is_refused(self):
         """
         Input: a session whose expiry is in the past.
@@ -218,3 +281,66 @@ class SessionTest(APITestCase):
         """
         self.assertEqual(self.client.post(LOGOUT_URL).status_code, 401)
         self.assertEqual(self.client.get(SESSION_URL).status_code, 401)
+
+
+@override_settings(MFA_ENFORCEMENT=MFAEnforcement.OPTIONAL)
+class LoginDuringTwoFactorActivationTest(TransactionTestCase):
+    """Two requests on their own connections: the activation of an app is
+    confirmed while a password login is past its second factor check."""
+
+    def test_session_opened_during_the_activation_is_closed(self):
+        """
+        Input: a password login whose second factor check passes while the account
+        has no app, then the app activation confirmed by another request before the
+        login opens its session.
+        Expected: the account has no session left.
+        """
+        cache.clear()
+        user = User.objects.create_user(
+            username="jdupont", email="jdupont@exemple.fr", password=PASSWORD
+        )
+        device = start_enrollment(user)
+        checked = threading.Event()
+        resume = threading.Event()
+
+        def check_then_wait(**kwargs):
+            outcome = login_mfa_outcome(**kwargs)
+            checked.set()
+            resume.wait(5)
+            return outcome
+
+        def login():
+            try:
+                APIClient().post(
+                    "/api/alpha/login/",
+                    {"username": "jdupont", "password": PASSWORD},
+                    format="json",
+                )
+            finally:
+                connection.close()
+
+        def activate():
+            try:
+                confirm_enrollment(user=user, otp=current_code(device))
+            finally:
+                connection.close()
+
+        with (
+            mock.patch("batid.tasks.send_mfa_change_notification.delay"),
+            mock.patch(
+                "api_alpha.views.login_mfa_outcome", side_effect=check_then_wait
+            ),
+        ):
+            login_thread = threading.Thread(target=login)
+            login_thread.start()
+            self.assertTrue(checked.wait(5))
+            activation_thread = threading.Thread(target=activate)
+            activation_thread.start()
+            # Long enough for an activation that does not wait for the login to end
+            activation_thread.join(1)
+            resume.set()
+            login_thread.join(10)
+            activation_thread.join(10)
+
+        self.assertTrue(TOTPDevice.objects.filter(user=user, confirmed=True).exists())
+        self.assertFalse(AuthToken.objects.filter(user=user).exists())

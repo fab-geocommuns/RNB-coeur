@@ -81,7 +81,8 @@ def copy_legacy_tokens(*, since: datetime) -> int:
     """Copy as API keys the DRF tokens created since `since` and not copied yet.
 
     Catches the tokens the previous code created during the deploy, after the copy
-    migration. Bounded by date: a legacy key its owner deleted is never copied back.
+    migration. A legacy key its owner deleted is not copied back: its DRF token went
+    with it (see batid.signals).
     """
     copied_digests = set(ApiKey.objects.values_list("digest", flat=True))
     new_keys = [

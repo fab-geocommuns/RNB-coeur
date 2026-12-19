@@ -25,8 +25,16 @@ def copy_legacy_tokens(apps, schema_editor):
 
 
 def delete_legacy_copies(apps, schema_editor):
+    """Delete the keys holding the value of a DRF token. Not by name: an owner may
+    name a key of their own "Clé historique"."""
+    Token = apps.get_model("authtoken", "Token")
     ApiKey = apps.get_model("batid", "ApiKey")
-    ApiKey.objects.filter(name=LEGACY_KEY_NAME).delete()
+    ApiKey.objects.filter(
+        digest__in=[
+            hashlib.sha256(key.encode()).hexdigest()
+            for key in Token.objects.values_list("key", flat=True).iterator()
+        ]
+    ).delete()
 
 
 class Migration(migrations.Migration):

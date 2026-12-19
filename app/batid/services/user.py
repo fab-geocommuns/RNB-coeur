@@ -42,6 +42,22 @@ def login_response_body(user: User) -> dict:
     }
 
 
+def lock_if_password_unchanged(user: User) -> bool:
+    """Lock the user row until the end of the transaction; False when the password
+    changed since `user` was read.
+
+    A login checks the password, then opens its session under this lock: a password
+    change or an app activation, which closes the sessions, then waits for it to
+    commit, or this check sees the new password.
+    """
+    current_password = (
+        User.objects.select_for_update()
+        .values_list("password", flat=True)
+        .get(pk=user.pk)
+    )
+    return current_password == user.password
+
+
 def close_sessions(user: User) -> None:
     """Close every site session of the user. API keys are kept."""
     AuthToken.objects.filter(user=user).delete()

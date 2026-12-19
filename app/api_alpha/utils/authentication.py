@@ -25,8 +25,15 @@ class RNBTokenAuthentication(TokenAuthentication):
 
     def authenticate_credentials(self, key):
         if key.startswith(knox_settings.TOKEN_PREFIX):
-            return KnoxTokenAuthentication().authenticate_credentials(key.encode())
+            return self._session_credentials(key)
         return self._api_key_credentials(key)
+
+    def _session_credentials(self, key):
+        try:
+            return KnoxTokenAuthentication().authenticate_credentials(key.encode())
+        except AuthToken.NotUpdated:
+            # A logout deleted the session between its lookup and its expiry push
+            raise AuthenticationFailed(_("Invalid token."))
 
     def _api_key_credentials(self, key):
         api_key = (
