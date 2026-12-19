@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 import django_otp
 from batid.services.brevo import BrevoTemplate, send_transactional_email
+from batid.services.user import close_sessions
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import transaction
@@ -12,7 +13,6 @@ from django.db.models import QuerySet
 from django.utils import timezone
 from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
 from django_otp.plugins.otp_totp.models import TOTPDevice
-from rest_framework.authtoken.models import Token
 
 from app.mfa_enforcement import MFAEnforcement
 
@@ -151,7 +151,8 @@ def start_enrollment(user: User) -> TOTPDevice | MFAError:
 @transaction.atomic
 def confirm_enrollment(*, user: User, otp) -> list[str] | MFAError:
     """Confirm the latest pending app with its first code, issue new backup codes
-    and revoke the API token: one obtained with the password alone stops working.
+    and close the site sessions: one opened with the password alone stops working.
+    API keys are kept: they are not obtained with the password.
 
     Returns the backup codes (readable only now), or the refusal.
     """
@@ -162,7 +163,7 @@ def confirm_enrollment(*, user: User, otp) -> list[str] | MFAError:
     if isinstance(device, MFAError):
         return device
     codes = _issue_backup_codes(user)
-    Token.objects.filter(user=user).delete()
+    close_sessions(user)
     _notify_owner_after_commit(user=user, change=MFAChange.APP_ACTIVATED)
     return codes
 
@@ -180,15 +181,14 @@ def start_replacement(*, user: User, otp) -> TOTPDevice | MFAError:
 @transaction.atomic
 def confirm_replacement(*, user: User, otp) -> list[str] | MFAError:
     """Confirm the latest pending app with its first code, delete the other apps and
-    issue new backup codes. The API token is kept: the replacement changes the
-    second factor, not the API key, and was started with the password and the
-    current second factor.
+    issue new backup codes. Site sessions are kept: the replacement was started
+    with the password and the current second factor.
 
     Returns the backup codes (readable only now), or the refusal.
     """
     _lock_enrollment(user)
     # Without a confirmed app, this would finish a first enrollment without
-    # revoking the token issued with the password alone.
+    # closing the sessions opened with the password alone.
     if not has_confirmed_app(user):
         return MFAError.SETUP_NOT_STARTED
     device = _confirm_pending_app(user=user, otp=otp)
@@ -241,13 +241,13 @@ def notify_mfa_change(*, user_id: int, change: MFAChange, changed_at: datetime) 
             "SUBJECT": _CHANGE_SUBJECTS[change],
             "CHANGE_TEXT": _CHANGE_TEXTS[change],
             "ACCOUNT": user.username,
-            "CHANGED_AT": _paris_time(changed_at),
+            "CHANGED_AT": paris_time(changed_at),
             "PASSWORD_RESET_URL": f"{settings.FRONTEND_URL}/auth/mdp-oublie",
         },
     )
 
 
-def _paris_time(moment: datetime) -> str:
+def paris_time(moment: datetime) -> str:
     local = moment.astimezone(PARIS_TZ)
     return f"{local:%d/%m/%Y} à {local:%H} h {local:%M} (heure de Paris)"
 

@@ -7,6 +7,7 @@ from unittest import mock
 from api_alpha.endpoints.auth.mfa import LOGIN_THROTTLE_DOC
 from api_alpha.utils.login_throttle import LoginRateThrottle
 from api_alpha.views import RNBAuthToken
+from batid.tests.factories.users import create_api_key_for
 from batid.tests.helpers import current_code, load_settings, wrong_code
 from batid.utils.constants import ADS_GROUP_NAME
 from django.contrib.auth.models import Group, User
@@ -15,7 +16,6 @@ from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
 from django_otp.plugins.otp_totp.models import TOTPDevice
-from rest_framework.authtoken.models import Token
 from rest_framework.parsers import JSONParser
 from rest_framework.request import Request
 from rest_framework.test import APIRequestFactory, APITestCase
@@ -59,14 +59,12 @@ class LoginWithAppTest(MFALoginTestCase):
 
     @override_settings(MFA_ENFORCEMENT=MFAEnforcement.OFF)
     def test_off_ignores_the_app(self):
-        """OFF, user with a confirmed app, no otp: 200 with the token and no
+        """OFF, user with a confirmed app, no otp: 200 with a session id and no
         mfa_setup_suggested key (behaviour before the second factor)."""
         response = self.login()
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            response.json()["token"], Token.objects.get(user=self.user).key
-        )
+        self.assertTrue(response.json()["token"].startswith("session_"))
         self.assertNotIn("mfa_setup_suggested", response.json())
 
     def test_missing_code(self):
@@ -133,15 +131,13 @@ class LoginWithAppTest(MFALoginTestCase):
                 self.assertEqual(response.json()["error"], "mfa_invalid")
 
     def test_valid_code_cannot_be_replayed(self):
-        """Valid TOTP code: 200 with the token. The same code sent again: 401
+        """Valid TOTP code: 200 with a session id. The same code sent again: 401
         mfa_invalid."""
         code = current_code(self.device)
 
         response = self.login(otp=code)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            response.json()["token"], Token.objects.get(user=self.user).key
-        )
+        self.assertTrue(response.json()["token"].startswith("session_"))
 
         response = self.login(otp=code)
         self.assertEqual(response.status_code, 401)
@@ -149,14 +145,12 @@ class LoginWithAppTest(MFALoginTestCase):
 
     @override_settings(MFA_ENFORCEMENT=MFAEnforcement.REQUIRED)
     def test_required_valid_code(self):
-        """REQUIRED, user with a confirmed app, its current code: 200 with the
-        token."""
+        """REQUIRED, user with a confirmed app, its current code: 200 with a
+        session id."""
         response = self.login(otp=current_code(self.device))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            response.json()["token"], Token.objects.get(user=self.user).key
-        )
+        self.assertTrue(response.json()["token"].startswith("session_"))
 
     def test_non_numeric_code_spares_the_app(self):
         """User with a 6-digit app and no backup codes, otp "zzzzzz" (the app's
@@ -600,29 +594,27 @@ class LoginThrottleRateTest(SimpleTestCase):
 
 @override_settings(MFA_ENFORCEMENT=MFAEnforcement.REQUIRED)
 class TokenAuthenticationUnchangedTest(MFALoginTestCase):
-    def test_api_token_of_user_with_app(self):
-        """REQUIRED, user with a confirmed app: GET /auth/users/me/tokens
-        with `Authorization: Token` answers 200, no code asked."""
+    def test_api_key_of_user_with_app(self):
+        """REQUIRED, user with a confirmed app: GET /auth/mfa/status/ with an API
+        key in `Authorization: Token` answers 200, no code asked."""
         self.add_app()
-        token = Token.objects.create(user=self.user)
 
         response = self.client.get(
-            "/api/alpha/auth/users/me/tokens", HTTP_AUTHORIZATION=f"Token {token.key}"
+            "/api/alpha/auth/mfa/status/",
+            HTTP_AUTHORIZATION=f"Token {create_api_key_for(self.user)}",
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["production_token"], token.key)
 
-    def test_ads_token(self):
-        """REQUIRED, ADS account (unusable password, no app) with its token: GET
-        /auth/users/me/tokens answers 200."""
+    def test_ads_api_key(self):
+        """REQUIRED, ADS account (unusable password, no app) with an API key: GET
+        /auth/mfa/status/ answers 200."""
         ads_user = User.objects.create_user(username="ads_editor")
         ads_user.groups.add(Group.objects.create(name=ADS_GROUP_NAME))
-        token = Token.objects.create(user=ads_user)
 
         response = self.client.get(
-            "/api/alpha/auth/users/me/tokens", HTTP_AUTHORIZATION=f"Token {token.key}"
+            "/api/alpha/auth/mfa/status/",
+            HTTP_AUTHORIZATION=f"Token {create_api_key_for(ads_user)}",
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["production_token"], token.key)
