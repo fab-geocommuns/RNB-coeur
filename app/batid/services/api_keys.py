@@ -77,12 +77,12 @@ def delete_api_key(*, user: User, key_id: int) -> bool:
     return deleted > 0
 
 
-def copy_legacy_tokens(*, since: datetime) -> int:
-    """Copy as API keys the DRF tokens created since `since` and not copied yet.
+def copy_legacy_tokens() -> int:
+    """Copy as API keys the DRF tokens not copied yet.
 
-    Catches the tokens the previous code created during the deploy, after the copy
-    migration. A legacy key its owner deleted is not copied back: its DRF token went
-    with it (see batid.signals).
+    Catches the tokens the previous code created during the deploy, whenever their
+    transaction committed. A legacy key its owner deleted is not copied back: its DRF
+    token went with it (see batid.signals).
     """
     copied_digests = set(ApiKey.objects.values_list("digest", flat=True))
     new_keys = [
@@ -92,7 +92,7 @@ def copy_legacy_tokens(*, since: datetime) -> int:
             digest=hash_key(token.key),
             created_at=token.created,
         )
-        for token in Token.objects.filter(created__gte=since)
+        for token in Token.objects.all()
         if hash_key(token.key) not in copied_digests
     ]
     ApiKey.objects.bulk_create(new_keys)
