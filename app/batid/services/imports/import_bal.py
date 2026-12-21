@@ -10,6 +10,7 @@ from batid.exceptions import (
     BalAddressConflict,
     BANBadRequest,
     BANBadResultType,
+    BANBanIdMismatch,
     BANCleInteropConflict,
     BANUnknownCleInterop,
 )
@@ -356,7 +357,8 @@ def find_and_update_bdg(
        a contribution removing it;
     4. the address is added to the building.
     Returns the updated building, None if no link is created. Raises
-    BalAddressConflict, BANCleInteropConflict and the BAN API errors.
+    BalAddressConflict, BANCleInteropConflict, BANBanIdMismatch (the BAN gives
+    the key another BAN ID than the row) and the BAN API errors.
     """
     bdg_to_link = find_bdg_to_link(bal_address.point)
     if bdg_to_link is None:
@@ -409,6 +411,7 @@ def process_batch(batch: list, bdg_import: BuildingImport) -> tuple[int, int]:
                 BANUnknownCleInterop,
                 BANBadRequest,
                 BANBadResultType,
+                BANBanIdMismatch,
                 BANCleInteropConflict,
             ) as _:
                 refused_count += 1

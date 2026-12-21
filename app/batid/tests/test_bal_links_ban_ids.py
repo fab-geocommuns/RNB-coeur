@@ -2,13 +2,14 @@ from unittest.mock import patch
 from uuid import UUID
 
 import batid.tests.helpers as helpers
-from batid.exceptions import BalAddressConflict
+from batid.exceptions import BalAddressConflict, BANBanIdMismatch
 from batid.models import Address, Building, BuildingImport, City
 from batid.services.imports.import_bal import (
     BalAddress,
     create_dpt_bal_rnb_links,
     find_address_to_link,
     find_and_update_bdg,
+    process_batch,
     row_ban_id,
 )
 from batid.tests.factories.users import UserFactory
@@ -252,6 +253,56 @@ class BalImportWithBanIdsTestCase(TestCase):
         self.assertEqual(
             Building.objects.get(rnb_id="ONE").addresses_internal_id,
             [created.internal_id],
+        )
+
+    @patch("batid.models.others.requests.get")
+    def test_missing_address_ban_id_other_than_ban(self, get_mock):
+        """
+        Input: a BAL row (BAN_ID, KEY) on a building, with no local address; the
+        BAN lookup of KEY gives OTHER_BAN_ID (reliable city). Then process_batch
+        gets this row and a second one, without BAN ID, whose key the BAN knows
+        (on another building).
+        Expected: find_and_update_bdg raises BANBanIdMismatch, nothing is
+        created; process_batch refuses this row (1 refusal) and links the other.
+        """
+        cache.clear()
+        City.objects.create(code_insee="01001", name="Ville", has_reliable_ban_ids=True)
+        other_key = "01001_0001_00002"
+        get_mock.side_effect = fake_ban(
+            {
+                f"{LOOKUP_URL}{KEY}": (
+                    200,
+                    lookup_data(KEY, str(OTHER_BAN_ID), insee_code="01001"),
+                ),
+                f"{LOOKUP_URL}{other_key}": (
+                    200,
+                    lookup_data(other_key, None, insee_code="01001"),
+                ),
+            }
+        )
+        Building.objects.create(
+            rnb_id="ONE", status="constructed", shape=square(1.0, 45.0)
+        )
+        Building.objects.create(
+            rnb_id="TWO", status="constructed", shape=square(1.01, 45.0)
+        )
+
+        with self.assertRaises(BANBanIdMismatch):
+            find_and_update_bdg(bal_address(), 0)
+        self.assertEqual(Address.objects.count(), 0)
+
+        bdg_import = BuildingImport.objects.create(
+            import_source="bal", building_updated_count=0, building_refused_count=0
+        )
+        other_row = BalAddress(
+            point=Point(1.0105, 45.0005, srid=4326), cle_interop=other_key, ban_id=None
+        )
+        updated, refused = process_batch([bal_address(), other_row], bdg_import)
+
+        self.assertEqual((updated, refused), (1, 1))
+        self.assertFalse(addresses_cle_interop(Building.objects.get(rnb_id="ONE")))
+        self.assertEqual(
+            addresses_cle_interop(Building.objects.get(rnb_id="TWO")), [other_key]
         )
 
     @patch("batid.models.others.requests.get")

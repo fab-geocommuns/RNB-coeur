@@ -5,6 +5,7 @@ from batid.exceptions import (
     BANAPIDown,
     BANBadRequest,
     BANBadResultType,
+    BANBanIdMismatch,
     BANCleInteropConflict,
     BANUnknownCleInterop,
     CantBuildAddressFromBANId,
@@ -262,12 +263,17 @@ class Address(models.Model):
         matches.
 
         The address is fetched by its interop key: the BAN API does not give
-        what we need from a BAN ID alone, so ban_id is not used yet. Without
-        a key, there is nothing to fetch the address with.
+        what we need from a BAN ID alone. Without a key, there is nothing to
+        fetch the address with. If a ban_id is given, it is the BAN ID the
+        caller holds for this key: it is checked against the one the BAN gives
+        to the key, as a safety. A BAN lookup without BAN ID does not
+        contradict it.
 
         Raises:
         - CantBuildAddressFromBANId if there is no interop key (a BAN ID alone
           is not enough). The BAN API is not queried;
+        - BANBanIdMismatch if ban_id is given and the BAN gives the key another
+          BAN ID. Nothing is saved;
         - BANUnknownCleInterop if the BAN does not know the key;
         - BANBadRequest if the BAN API answers 400;
         - BANAPIDown if the BAN API answers another error;
@@ -281,6 +287,13 @@ class Address(models.Model):
         data = Address._fetch_ban_address_by_cle_interop(cle_interop)
         if data is None:
             raise BANUnknownCleInterop
+
+        if ban_id is not None and data.get("banId"):
+            if str(data["banId"]).lower() != str(ban_id).lower():
+                raise BANBanIdMismatch(
+                    f"La BAN donne à la clé {cle_interop} le BAN ID {data['banId']}, "
+                    f"pas {ban_id}"
+                )
 
         return Address.save_new_address(data)
 
