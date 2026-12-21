@@ -250,7 +250,34 @@ class Address(models.Model):
         if address is not None:
             return address
 
-        # The address is unknown, we fetch it from BAN API
+        return Address.create_address_from_api(None, cle_interop)
+
+    @staticmethod
+    def create_address_from_api(
+        ban_id: UUID | None, cle_interop: str | None
+    ) -> "Address":
+        """
+        Fetch an address unknown locally from the BAN API and save it (see
+        save_new_address). The caller has checked that no local address
+        matches.
+
+        The address is fetched by its interop key: the BAN API does not give
+        what we need from a BAN ID alone, so ban_id is not used yet. Without
+        a key, there is nothing to fetch the address with.
+
+        Raises:
+        - CantBuildAddressFromBANId if there is no interop key (a BAN ID alone
+          is not enough). The BAN API is not queried;
+        - BANUnknownCleInterop if the BAN does not know the key;
+        - BANBadRequest if the BAN API answers 400;
+        - BANAPIDown if the BAN API answers another error;
+        - the exceptions of save_new_address.
+        See this discussion:
+        https://github.com/fab-geocommuns/RNB-coeur/pull/1296#discussion_r4962290319
+        """
+        if cle_interop is None:
+            raise CantBuildAddressFromBANId
+
         data = Address._fetch_ban_address_by_cle_interop(cle_interop)
         if data is None:
             raise BANUnknownCleInterop
@@ -292,7 +319,8 @@ class Address(models.Model):
 
         Raises:
         - BANBadRequest if the BAN ID is not a UUID;
-        - CantBuildAddressFromBANId if no local address holds this BAN ID.
+        - CantBuildAddressFromBANId if no local address holds this BAN ID (see
+          create_address_from_api).
         """
         ban_id = Address._valid_ban_id(ban_id)
 
@@ -301,11 +329,9 @@ class Address(models.Model):
         if address is not None:
             return address
 
-        # Here we should fetch the BAN API using a ban_id to create a new address in db
-        # The problem is the BAN api does not provide the right information
-        # See this discussion: https://github.com/fab-geocommuns/RNB-coeur/pull/1296#discussion_r4962290319
-
-        raise CantBuildAddressFromBANId
+        # We only have a BAN ID, no interop key: create_address_from_api
+        # raises CantBuildAddressFromBANId
+        return Address.create_address_from_api(ban_id, None)
 
     @staticmethod
     def internal_ids_from_cle_interop(

@@ -174,6 +174,17 @@ class FetchOrCreateAddressLocalTest(TestCase):
         get_mock.assert_not_called()
         self.assertEqual(Address.objects.count(), 1)
 
+    def test_create_address_from_api_without_cle_interop(self, get_mock):
+        """
+        Input: create_address_from_api with BAN_ID and no interop key.
+        Expected: CantBuildAddressFromBANId, no BAN query, nothing is created.
+        """
+        with self.assertRaises(CantBuildAddressFromBANId):
+            Address.create_address_from_api(UUID(BAN_ID), None)
+
+        get_mock.assert_not_called()
+        self.assertEqual(Address.objects.count(), 0)
+
     def test_invalid_ban_id(self, get_mock):
         """
         Input: a BAN ID which is not a UUID.

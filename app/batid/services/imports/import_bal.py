@@ -11,7 +11,6 @@ from batid.exceptions import (
     BANBadRequest,
     BANBadResultType,
     BANCleInteropConflict,
-    BANUnknownBanId,
     BANUnknownCleInterop,
 )
 from batid.models import Address, Building, BuildingImport
@@ -219,10 +218,10 @@ def find_address_to_link(bal_address: BalAddress) -> Optional[Address]:
     The local address of a BAL row, found as resolve_local_ban_address does: by
     its BAN ID first, then by its key among the addresses without BAN ID.
     Without BAN ID, by its key only.
-    Returns None if no local address matches: the address is fetched or
-    created by fetch_or_create_address, which also settles a key held by an
-    address with another BAN ID. Raises BalAddressConflict if the key is held
-    by several addresses which can not be told apart.
+    Returns None if no local address matches: the address is then created
+    from the BAN API (see Address.create_address_from_api), which also settles
+    a key held by an address with another BAN ID. Raises BalAddressConflict if
+    the key is held by several addresses which can not be told apart.
     """
     match = resolve_local_ban_address(bal_address.cle_interop, bal_address.ban_id)
     addresses = list(match.addresses.defer("ban_update_details"))
@@ -242,26 +241,6 @@ def find_address_to_link(bal_address: BalAddress) -> Optional[Address]:
         return addresses[0]
 
     return None
-
-
-def fetch_or_create_address(bal_address: BalAddress) -> Address:
-    """
-    The address of a BAL row matching no local address, fetched from the BAN
-    API and saved as the on-the-fly creation does (see
-    Address.save_new_address): by its BAN ID first, by its key if the BAN does
-    not know this BAN ID.
-
-    A key held by an address with another BAN ID is settled as the BAN import
-    does: the address is returned with the new BAN ID if the BAN has renewed
-    its BAN ID, else BANCleInteropConflict is raised.
-    """
-    if bal_address.ban_id is not None:
-        try:
-            return Address.fetch_or_create_from_ban_id(bal_address.ban_id)
-        except BANUnknownBanId:
-            pass
-
-    return Address.fetch_or_create_from_cle_interop(bal_address.cle_interop)
 
 
 def _match_bdg_intersecting(cursor, address_point: Point) -> Optional[str]:
@@ -371,8 +350,8 @@ def find_and_update_bdg(
     Link the address of a BAL row to the building it falls on:
     1. the building is searched first: most rows have none, the address is not
        looked up for them;
-    2. the local address is found (see find_address_to_link), or fetched or
-       created from the BAN API (see fetch_or_create_address);
+    2. the local address is found (see find_address_to_link), or created from
+       the BAN API (see Address.create_address_from_api);
     3. the link is dropped if it exists or has existed: an import can not undo
        a contribution removing it;
     4. the address is added to the building.
@@ -386,7 +365,9 @@ def find_and_update_bdg(
     address = find_address_to_link(bal_address)
     if address is None:
         # May return an existing address, eg one whose BAN ID the BAN renewed
-        address = fetch_or_create_address(bal_address)
+        address = Address.create_address_from_api(
+            bal_address.ban_id, bal_address.cle_interop
+        )
 
     if _known_building_address_link(address.internal_id, bdg_to_link.rnb_id):
         return None
