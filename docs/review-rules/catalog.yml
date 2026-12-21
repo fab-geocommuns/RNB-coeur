@@ -1,7 +1,7 @@
 last_run:
-  at: '2026-12-14T06:10:00Z'
+  at: '2026-12-21T06:10:00Z'
   mode: live
-  collected_until: '2026-12-11T14:57:37Z'
+  collected_until: '2026-12-19T19:05:20Z'
   errors: []
 families:
 - id: api-doc-contract-mismatch
@@ -2925,3 +2925,11 @@ processed:
   reason: règle métier mal décrite dans la doc
 - comment_id: 4842567719
   reason: règle métier (refus de l'adresse email vide à la création ADS)
+- comment_id: 4942700931
+  reason: mise à jour de dépendance qui casse mypy, déjà attrapée par la CI
+- comment_id: 4946797588
+  reason: bug propre à l'import BAN (rotation des clés)
+- comment_id: 4962290319
+  reason: règle métier sur la clé d'interopérabilité BAL/BAN
+- comment_id: 4962720044
+  reason: bug propre à l'import BAL (clé avec plusieurs BAN ID)
