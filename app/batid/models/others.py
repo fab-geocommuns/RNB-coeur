@@ -313,27 +313,6 @@ class Address(models.Model):
         )
 
     @staticmethod
-    def fetch_or_create_from_ban_id(ban_id: UUID | str) -> "Address":
-        """
-        Return the local address holding this BAN ID.
-
-        Raises:
-        - BANBadRequest if the BAN ID is not a UUID;
-        - CantBuildAddressFromBANId if no local address holds this BAN ID (see
-          create_address_from_api).
-        """
-        ban_id = Address._valid_ban_id(ban_id)
-
-        # Check if we know this address in our db
-        address = Address.objects.filter(ban_id=ban_id).first()
-        if address is not None:
-            return address
-
-        # We only have a BAN ID, no interop key: create_address_from_api
-        # raises CantBuildAddressFromBANId
-        return Address.create_address_from_api(ban_id, None)
-
-    @staticmethod
     def internal_ids_from_cle_interop(
         addresses_cle_interop: list[str] | None,
     ) -> list[int] | None:
