@@ -7,7 +7,7 @@ from api_alpha.endpoints.auth.pro_connect import issue_login_code
 from batid.services.mfa import confirm_enrollment, login_mfa_outcome, start_enrollment
 from batid.services.user import close_sessions, get_user_id_b64
 from batid.tests.factories.users import create_api_key_for
-from batid.tests.helpers import current_code
+from batid.tests.helpers import current_code, login_with_otp
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
@@ -147,6 +147,68 @@ class SessionTest(APITestCase):
         self.assertEqual(response.status_code, 204)
         for session_id in sessions:
             self.assertEqual(self.get(STATUS_URL, session_id).status_code, 401)
+        self.assertEqual(self.get(STATUS_URL, self.api_key).status_code, 200)
+
+    def test_password_change_in_django_admin_closes_sessions_and_keeps_keys(self):
+        """
+        Input: a superuser sets a new password for the user in Django Admin, then
+        disables it; a session is open each time.
+        Expected: the password changes; the session gets 401, the API key still
+        gets 200 and the session of the superuser stays open.
+        """
+        superuser = User.objects.create_superuser(username="root", password=PASSWORD)
+        _, superuser_session = AuthToken.objects.create(user=superuser)
+        login_with_otp(client=self.client, user=superuser)
+        new_password = "An0ther-Passw0rd-7y!"
+
+        for usable, data in (
+            (True, {"password1": new_password, "password2": new_password}),
+            (False, {"unset-password": "1"}),
+        ):
+            with self.subTest(usable_password=usable):
+                _, session_id = AuthToken.objects.create(user=self.user)
+
+                response = self.client.post(
+                    f"/admin/auth/user/{self.user.pk}/password/",
+                    {"usable_password": str(usable).lower(), **data},
+                )
+
+                self.assertRedirects(
+                    response, f"/admin/auth/user/{self.user.pk}/change/"
+                )
+                self.user.refresh_from_db()
+                self.assertEqual(self.user.has_usable_password(), usable)
+                self.assertEqual(self.user.check_password(new_password), usable)
+                self.assertEqual(self.get(STATUS_URL, session_id).status_code, 401)
+        self.assertEqual(self.get(STATUS_URL, self.api_key).status_code, 200)
+        self.assertEqual(self.get(STATUS_URL, superuser_session).status_code, 200)
+
+    def test_own_password_change_in_django_admin_closes_sessions_and_keeps_keys(self):
+        """
+        Input: a staff member with an open site session changes their own password
+        in Django Admin.
+        Expected: the password changes; the site session gets 401, the API key
+        still gets 200 and Django Admin stays open.
+        """
+        self.user.is_staff = True
+        self.user.save()
+        session_id = self.login()
+        login_with_otp(client=self.client, user=self.user)
+        new_password = "An0ther-Passw0rd-7y!"
+
+        response = self.client.post(
+            "/admin/password_change/",
+            {
+                "old_password": PASSWORD,
+                "new_password1": new_password,
+                "new_password2": new_password,
+            },
+        )
+
+        self.assertRedirects(response, "/admin/password_change/done/")
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(new_password))
+        self.assertEqual(self.get(STATUS_URL, session_id).status_code, 401)
         self.assertEqual(self.get(STATUS_URL, self.api_key).status_code, 200)
 
     def test_password_changed_during_login_opens_no_session(self):
