@@ -1,3 +1,4 @@
+from batid.forms import UserPasswordChangeForm
 from batid.models import (
     ADS,
     Address,
@@ -357,6 +358,7 @@ class CustomUserAdmin(MembershipLockMixin, BaseUserAdmin):
     inlines = (UserProfileInline,)
     list_display = [*BaseUserAdmin.list_display, "get_organization_name"]  # type: ignore[misc]
     actions = ["reset_mfa"]
+    change_password_form = UserPasswordChangeForm
 
     @admin.display(description="Organisation", ordering="profile__organization__name")
     def get_organization_name(self, obj):
