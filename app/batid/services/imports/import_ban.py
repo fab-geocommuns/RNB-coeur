@@ -262,14 +262,15 @@ def _scan_ban_file(f: TextIO, reliable_cities: dict) -> _BanFileScan:
             f"Reliable BAN IDs on several rows of the BAN file: {details}"
         )
 
-    # Each BAN ID is now known to be on a single row: a key counted several times
-    # has several BAN IDs
-    ban_ids_by_key = Counter(key.upper() for (key,) in reliable_ban_ids_keys.values())
-    shared_keys = {key for key, count in ban_ids_by_key.items() if count > 1}
+    # No BAN ID is on several rows (checked above): each one has a single key
+    key_by_ban_id = {
+        ban_id: keys[0].upper() for ban_id, keys in reliable_ban_ids_keys.items()
+    }
+
+    ban_ids_count_by_key = Counter(key_by_ban_id.values())
+    shared_keys = {key for key, count in ban_ids_count_by_key.items() if count > 1}
     shared_keys_ban_ids = {
-        ban_id
-        for ban_id, (key,) in reliable_ban_ids_keys.items()
-        if key.upper() in shared_keys
+        ban_id for ban_id, key in key_by_ban_id.items() if key in shared_keys
     }
 
     return _BanFileScan(
