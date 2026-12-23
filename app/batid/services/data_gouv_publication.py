@@ -189,6 +189,7 @@ def export_sql(*, area_cte: str, area_from: str, header: bool) -> str:
            SELECT coalesce(json_agg(
                json_build_object(
                    'cle_interop_ban', addr.cle_interop,
+                   'ban_id', addr.ban_id,
                    'street_number', addr.street_number,
                    'street_rep', addr.street_rep,
                    'street', addr.street,
