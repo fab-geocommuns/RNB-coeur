@@ -2,8 +2,9 @@ import csv
 import logging
 import re
 import uuid
+from collections import defaultdict
 from dataclasses import dataclass
-from typing import Optional
+from typing import Iterable, Optional
 from uuid import UUID
 
 from batid.exceptions import (
@@ -40,6 +41,8 @@ class BalAddress:
 
     point: Point
     cle_interop: str
+    # None if the row has none, or if it can not be used to find the address (see
+    # keys_with_several_ban_ids)
     ban_id: Optional[UUID]
 
 
@@ -130,6 +133,10 @@ def create_dpt_bal_rnb_links(src_params: dict, bulk_launch_uuid=None):
     batch_num = 0
 
     with open(src.find(src.filename), "r") as f:
+        # On the whole file: the BAN ID of a not certified row may be the one held
+        # by our address, or the one the BAN API gives to the key
+        ambiguous_keys = keys_with_several_ban_ids(csv.DictReader(f, delimiter=";"))
+        f.seek(0)
         reader = csv.DictReader(f, delimiter=";")
         certified_rows = [row for row in reader if row["certification_commune"] != "0"]
 
@@ -142,7 +149,7 @@ def create_dpt_bal_rnb_links(src_params: dict, bulk_launch_uuid=None):
         bal_address = BalAddress(
             point=Point(float(row["long"]), float(row["lat"]), srid=4326),
             cle_interop=row["cle_interop"],
-            ban_id=row_ban_id(row),
+            ban_id=None if row["cle_interop"] in ambiguous_keys else row_ban_id(row),
         )
 
         batch.append(bal_address)
@@ -191,6 +198,21 @@ def row_ban_id(row: dict) -> Optional[UUID]:
             "Invalid BAN ID %s ignored, BAL row %s", match.group(1), row["cle_interop"]
         )
         return None
+
+
+def keys_with_several_ban_ids(rows: Iterable[dict]) -> set[str]:
+    """
+    The interop keys to which the rows give several BAN IDs, eg one by entrance
+    of the same street number. We hold one address by key: it can hold only one
+    of these BAN IDs, so these rows are matched by their key only.
+    """
+    ban_ids_by_key: dict[str, set[UUID]] = defaultdict(set)
+    for row in rows:
+        ban_id = row_ban_id(row)
+        if ban_id is not None:
+            ban_ids_by_key[row["cle_interop"]].add(ban_id)
+
+    return {key for key, ban_ids in ban_ids_by_key.items() if len(ban_ids) > 1}
 
 
 def find_bdg_to_link(address_point: Point) -> Optional[Building]:

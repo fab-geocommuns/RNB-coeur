@@ -1,3 +1,6 @@
+import csv
+import os
+import tempfile
 from unittest.mock import patch
 from uuid import UUID
 
@@ -9,18 +12,16 @@ from batid.services.imports.import_bal import (
     create_dpt_bal_rnb_links,
     find_address_to_link,
     find_and_update_bdg,
+    keys_with_several_ban_ids,
     process_batch,
     row_ban_id,
 )
 from batid.tests.factories.users import UserFactory
 from batid.tests.helpers import addresses_cle_interop
-from batid.tests.test_address_from_ban import (
-    LOOKUP_URL,
-    fake_ban,
-    lookup_data,
-)
+from batid.tests.test_address_from_ban import LOOKUP_URL, fake_ban, lookup_data
 from django.contrib.gis.geos import Point, Polygon
 from django.core.cache import cache
+from django.db import transaction
 from django.test import SimpleTestCase, TestCase
 
 BAN_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -62,6 +63,27 @@ class RowBanIdTestCase(SimpleTestCase):
         """
         row = {"cle_interop": KEY, "uid_adresse": " @a:not-a-uuid"}
         self.assertIsNone(row_ban_id(row))
+
+
+class KeysWithSeveralBanIdsTestCase(SimpleTestCase):
+    def test_keys(self):
+        """
+        Input: key A on two rows with different BAN IDs; key B on two rows with
+        the same BAN ID; key C on a row with a BAN ID and one without.
+        Expected: key A only.
+        """
+        rows = [
+            {"cle_interop": key, "uid_adresse": f"@a:{ban_id}" if ban_id else ""}
+            for key, ban_id in [
+                ("A", BAN_ID),
+                ("A", OTHER_BAN_ID),
+                ("B", BAN_ID),
+                ("B", BAN_ID),
+                ("C", BAN_ID),
+                ("C", None),
+            ]
+        ]
+        self.assertEqual(keys_with_several_ban_ids(rows), {"A"})
 
 
 class FindAddressToLinkTestCase(TestCase):
@@ -231,6 +253,118 @@ class BalImportWithBanIdsTestCase(TestCase):
             requested_urls,
             {f"{LOOKUP_URL}01001_0001_00002"},
         )
+
+    def _import_rows(self, rows: list) -> dict:
+        """Import a BAL file made of these (BAN ID, longitude, certified) rows,
+        all with the same key."""
+        path = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "bal.csv")
+        with open(path, "w", newline="") as f:
+            writer = csv.writer(f, delimiter=";")
+            writer.writerow(
+                [
+                    "uid_adresse",
+                    "cle_interop",
+                    "position",
+                    "long",
+                    "lat",
+                    "certification_commune",
+                ]
+            )
+            for ban_id, lon, certified in rows:
+                writer.writerow(
+                    [f"@a:{ban_id}", KEY, "entrée", lon, 45.0005, int(certified)]
+                )
+
+        with patch(
+            "batid.services.imports.import_bal.Source.find", return_value=path
+        ), patch("batid.services.imports.import_bal.remove_after_task_success"):
+            return create_dpt_bal_rnb_links({"dpt": "01"})
+
+    def _two_buildings(self) -> None:
+        for rnb_id, lon in [("ONE", 1.0), ("TWO", 1.01)]:
+            Building.objects.create(
+                rnb_id=rnb_id, status="constructed", shape=square(lon, 45.0)
+            )
+
+    @patch("batid.models.others.requests.get")
+    def test_key_with_several_ban_ids_held_locally(self, get_mock):
+        """
+        Input: a key on two rows with different BAN IDs, each on its building; a
+        local address holds the key with no BAN ID, the BAN ID of the first row,
+        or a third one. Then the same with a not certified second row.
+        Expected: each building of a certified row is linked to this address, no
+        refusal, the BAN API is not queried and the address keeps its BAN ID.
+        """
+        third_ban_id = UUID("77777777-7777-4777-8777-777777777777")
+
+        self._two_buildings()
+
+        for held_ban_id in [None, BAN_ID, OTHER_BAN_ID, third_ban_id]:
+            for second_certified in [True, False]:
+                # Each case is rolled back, to start from buildings without address
+                with self.subTest(
+                    held=held_ban_id, second_certified=second_certified
+                ), transaction.atomic():
+                    address = Address.objects.create(
+                        cle_interop=KEY, ban_id=held_ban_id
+                    )
+
+                    result = self._import_rows(
+                        [
+                            (BAN_ID, 1.0005, True),
+                            (OTHER_BAN_ID, 1.0105, second_certified),
+                        ]
+                    )
+
+                    linked = 2 if second_certified else 1
+                    self.assertEqual(result["total_updated"], linked)
+                    self.assertEqual(result["total_refused"], 0)
+                    self.assertEqual(
+                        Building.objects.filter(
+                            addresses_internal_id=[address.internal_id]
+                        ).count(),
+                        linked,
+                    )
+                    address.refresh_from_db()
+                    self.assertEqual(address.ban_id, held_ban_id)
+                    transaction.set_rollback(True)
+        get_mock.assert_not_called()
+
+    @patch("batid.models.others.requests.get")
+    def test_key_with_several_ban_ids_created_once(self, get_mock):
+        """
+        Input: a key on two rows with different BAN IDs, each on its building; no
+        local address holds the key. The BAN gives the key the BAN ID of the
+        second row (reliable city).
+        Expected: a single address is created, with this BAN ID, by a single
+        request to the BAN; it is linked to both buildings, no refusal.
+        """
+        cache.clear()
+        City.objects.create(code_insee="01001", name="Ville", has_reliable_ban_ids=True)
+        self._two_buildings()
+        get_mock.side_effect = fake_ban(
+            {
+                f"{LOOKUP_URL}{KEY}": (
+                    200,
+                    lookup_data(KEY, str(OTHER_BAN_ID), insee_code="01001"),
+                ),
+            }
+        )
+
+        result = self._import_rows(
+            [(BAN_ID, 1.0005, True), (OTHER_BAN_ID, 1.0105, True)]
+        )
+
+        self.assertEqual((result["total_updated"], result["total_refused"]), (2, 0))
+        address = Address.objects.get()
+        self.assertEqual((address.cle_interop, address.ban_id), (KEY, OTHER_BAN_ID))
+        self.assertEqual(
+            Building.objects.filter(
+                addresses_internal_id=[address.internal_id]
+            ).count(),
+            2,
+        )
+        get_mock.assert_called_once()
 
     @patch("batid.models.Address.create_address_from_api")
     def test_missing_address_created_from_api(self, new_address_mock):
