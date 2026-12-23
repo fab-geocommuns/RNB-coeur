@@ -99,7 +99,6 @@ ROWS_COUNTERS = [
     "created_without_ban_id",
     "ban_id_set",
     "ban_id_replaced",
-    "ban_id_removed",
     "key_renamed",
     "key_lowercased",
     "key_lowercase_collision",
@@ -130,15 +129,17 @@ def import_ban_addresses(
     Import the BAN file of a department (see
     https://github.com/fab-geocommuns/RNB-coeur/issues/1139).
 
-    A row has a reliable BAN ID if its id_ban_adresse is filled, if the BAN IDs
-    of its city are reliable (see has_city_reliable_ban_ids) and if the file
-    gives no other BAN ID to its interop key. Otherwise its BAN ID is ignored.
-    A key with several BAN IDs is an anomaly of the BAN: we hold one address by
-    key and can not tell which BAN ID is the right one. The BAN IDs already set
-    on our addresses for such a key are removed ("ban_id_removed", see
-    _BanRowsImporter._remove_shared_key_ban_ids).
+    A row has a reliable BAN ID if its id_ban_adresse is filled and the BAN IDs
+    of its city are reliable (see has_city_reliable_ban_ids). Otherwise its BAN
+    ID is ignored.
 
-    Each row is handled by one of these rules:
+    The rows of an interop key to which the file gives several reliable BAN IDs
+    are skipped ("keys_with_several_ban_ids"): we hold one address by key and can
+    not tell which BAN ID is the right one. The addresses already holding such a
+    key or such a BAN ID are left as is. The missing ones are created by the BAL
+    import, when it links them to a building.
+
+    Each other row is handled by one of these rules:
     - A: an address holds its reliable BAN ID. Its interop key and fields are
       aligned on the row, unless the key is held by another address
       ("ambiguous"). A successful comparison or geocoding not applied yet is
@@ -191,11 +192,13 @@ def import_ban_addresses(
         scan = _scan_ban_file(f, reliable_cities)
         _check_file_not_truncated(dpt, scan.rows_count)
 
-        importer = _BanRowsImporter(scan, reliable_cities)
+        importer = _BanRowsImporter(scan.ban_ids, reliable_cities)
         f.seek(0)
         reader = csv.DictReader(f, delimiter=";")
         batch = []
         for row in reader:
+            if row["id"].upper() in scan.keys_with_several_ban_ids:
+                continue
             batch.append(row)
             if len(batch) >= batch_size:
                 importer.import_batch(batch)
@@ -208,7 +211,7 @@ def import_ban_addresses(
     stats = {
         "dpt": dpt,
         **importer.stats,
-        "keys_with_several_ban_ids": len(scan.shared_keys),
+        "keys_with_several_ban_ids": len(scan.keys_with_several_ban_ids),
         "keys_missing_from_file": _log_keys_missing_from_file(dpt, scan.upper_keys),
     }
     logger.info(f"[{dpt}] BAN import done: {stats}")
@@ -222,11 +225,9 @@ class _BanFileScan:
     ban_ids: set[str]
     # All the interop keys of the file, uppercased
     upper_keys: set[str]
-    # The interop keys, uppercased, to which the file gives several BAN IDs, in
-    # the cities with reliable BAN IDs
-    shared_keys: set[str]
-    # The BAN IDs of the shared_keys, lowercased
-    shared_keys_ban_ids: set[str]
+    # The interop keys to which the file gives several reliable BAN IDs,
+    # uppercased
+    keys_with_several_ban_ids: set[str]
 
 
 def _scan_ban_file(f: TextIO, reliable_cities: dict) -> _BanFileScan:
@@ -262,23 +263,18 @@ def _scan_ban_file(f: TextIO, reliable_cities: dict) -> _BanFileScan:
             f"Reliable BAN IDs on several rows of the BAN file: {details}"
         )
 
-    # No BAN ID is on several rows (checked above): each one has a single key
-    key_by_ban_id = {
-        ban_id: keys[0].upper() for ban_id, keys in reliable_ban_ids_keys.items()
-    }
-
-    ban_ids_count_by_key = Counter(key_by_ban_id.values())
-    shared_keys = {key for key, count in ban_ids_count_by_key.items() if count > 1}
-    shared_keys_ban_ids = {
-        ban_id for ban_id, key in key_by_ban_id.items() if key in shared_keys
-    }
+    # Each reliable BAN ID is on a single row (checked above)
+    ban_ids_count_by_key = Counter(
+        keys[0].upper() for keys in reliable_ban_ids_keys.values()
+    )
 
     return _BanFileScan(
         rows_count=rows_count,
         ban_ids=ban_ids,
         upper_keys=upper_keys,
-        shared_keys=shared_keys,
-        shared_keys_ban_ids=shared_keys_ban_ids,
+        keys_with_several_ban_ids={
+            key for key, count in ban_ids_count_by_key.items() if count > 1
+        },
     )
 
 
@@ -387,10 +383,8 @@ class _BanRowsImporter:
     date while the rows are handled, so that each row sees the changes of the
     previous ones. The changes are written at the end of the batch."""
 
-    def __init__(self, scan: _BanFileScan, reliable_cities: dict):
-        self.file_ban_ids = scan.ban_ids
-        self.shared_keys = scan.shared_keys
-        self.shared_keys_ban_ids = scan.shared_keys_ban_ids
+    def __init__(self, file_ban_ids: set, reliable_cities: dict):
+        self.file_ban_ids = file_ban_ids
         self.reliable_cities = reliable_cities
         self.stats = dict.fromkeys(ROWS_COUNTERS, 0)
         # The rows counted "ambiguous", in the order they were handled
@@ -467,9 +461,6 @@ class _BanRowsImporter:
 
     def _import_row(self, row: dict) -> None:
         ban_id = _reliable_ban_id(row, self.reliable_cities)
-        if row["id"].upper() in self.shared_keys:
-            self._remove_shared_key_ban_ids(row, ban_id)
-            ban_id = None
 
         address = self._by_ban_id.get(ban_id) if ban_id else None
         if address:
@@ -478,42 +469,6 @@ class _BanRowsImporter:
             self._update_found_by_key(row, ban_id)
         else:
             self._create(row, ban_id)
-
-    def _remove_shared_key_ban_ids(self, row: dict, ban_id: Optional[str]) -> None:
-        """Remove the BAN ID of the addresses linked to a row whose key has
-        several BAN IDs: the address holding the BAN ID of the row, which may
-        have another key, and the ones holding its key. Left on an address, such
-        a BAN ID would hide it from a search by key with one of the others (see
-        batid.services.ban_address).
-
-        An address holding the key with the BAN ID of a row with another key is
-        left as is: rule A will rename it. The row is "ambiguous", to be
-        replayed once the key is freed."""
-        addresses = list(self._by_upper_key.get(row["id"].upper(), []))
-        if ban_id and ban_id in self._by_ban_id:
-            addresses.append(self._by_ban_id[ban_id])
-
-        for address in addresses:
-            if not address.ban_id:
-                continue
-            removed = str(address.ban_id).lower()
-            if removed in self.file_ban_ids and removed not in self.shared_keys_ban_ids:
-                self._count("ambiguous")
-                logger.info(
-                    f"Ambiguous BAN row {row['id']} (BAN ID {ban_id}): the address "
-                    f"internal_id={address.internal_id} holds the BAN ID {removed}, "
-                    f"present in the BAN file with another key"
-                )
-                continue
-            logger.info(
-                f"BAN ID removed: internal_id={address.internal_id}, "
-                f"cle_interop={address.cle_interop}, old={removed}, the key "
-                f"{row['id']} has several BAN IDs in the BAN file"
-            )
-            del self._by_ban_id[removed]
-            address.ban_id = None
-            self._mark_updated(self._ban_id_updated, address)
-            self._count("ban_id_removed")
 
     def _update_found_by_ban_id(self, address: Address, row: dict) -> None:
         """Rule A: align the key and the fields of the address on the row."""
