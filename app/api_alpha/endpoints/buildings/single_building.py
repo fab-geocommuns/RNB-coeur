@@ -108,7 +108,7 @@ NB : l'URL se termine nécessairement par un slash (/).
                         "description": "Identifiant unique du bâtiment dans le RNB (ID-RNB)",
                         "required": True,
                         "schema": {"type": "string"},
-                        "example": "PG46YY6YWCX8",
+                        "example": "W44348A6F5JT",
                     }
                 ],
                 "responses": {
@@ -116,6 +116,50 @@ NB : l'URL se termine nécessairement par un slash (/).
                         "description": "Devenir de l'identifiant RNB",
                         "content": {
                             "application/json": {
+                                # Without it, the example is built from the shared
+                                # schemas: an active building, child of itself.
+                                "example": {
+                                    "rnb_id": "W44348A6F5JT",
+                                    "is_active": False,
+                                    "status": "constructed",
+                                    "event_type": "merge",
+                                    "updated_at": "2025-07-16T15:55:38.150140Z",
+                                    "event_origin": {
+                                        "type": "contribution",
+                                        "id": 14131,
+                                    },
+                                    "author": {
+                                        "id": 1,
+                                        "username": "n.martin",
+                                        "organization_name": "Mairie de Dreux",
+                                        "organization_short_name": "Dreux",
+                                    },
+                                    "last_active_children": ["7YCCXR7VXDQW"],
+                                    "lineage_events": [
+                                        {
+                                            "event_id": "13a2d136-6141-4cbf-9d56-66d014bc8e07",
+                                            "event_type": "merge",
+                                            "date": "2025-07-16T15:55:38.150140Z",
+                                            "from": [
+                                                "G4YTT81VRJB4",
+                                                "NP9FYX5P54FV",
+                                                "TCKVJ4KMFJH3",
+                                                "W44348A6F5JT",
+                                            ],
+                                            "to": ["7YCCXR7VXDQW"],
+                                            "event_origin": {
+                                                "type": "contribution",
+                                                "id": 14131,
+                                            },
+                                            "author": {
+                                                "id": 1,
+                                                "username": "n.martin",
+                                                "organization_name": "Mairie de Dreux",
+                                                "organization_short_name": "Dreux",
+                                            },
+                                        }
+                                    ],
+                                },
                                 "schema": {
                                     "type": "object",
                                     "properties": {
@@ -244,7 +288,7 @@ NB : l'URL se termine nécessairement par un slash (/).
                                             },
                                         },
                                     },
-                                }
+                                },
                             }
                         },
                     },
