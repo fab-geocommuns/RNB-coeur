@@ -241,13 +241,15 @@ class TestDataGouvPublication(TestCase):
     def test_archive_creation_deletion(self):
         """
         Input: several Parisian buildings (active/inactive, 0/1/many addresses,
-        validated by 0, 1 or 2 users), plots and the 75 and 93 departments;
-        the zip export of area "75" is generated.
+        one address with a BAN ID and one without, validated by 0, 1 or 2 users),
+        plots and the 75 and 93 departments; the zip export of area "75" is
+        generated.
 
         Expected: the directory holds only RNB_75.csv.zip (no CSV on disk); the
         zip is valid, has a single RNB_75.csv entry dated at export time, and
-        that CSV contains only the 3 active buildings of the 75. Returned size
-        and sha1 match the zip file. The directory is then cleaned up.
+        that CSV contains only the 3 active buildings of the 75, each address with
+        its ban_id (null without BAN ID). Returned size and sha1 match the zip
+        file. The directory is then cleaned up.
         """
 
         self.maxDiff = None
@@ -270,6 +272,7 @@ class TestDataGouvPublication(TestCase):
         # Address
         address_paris_1 = Address.objects.create(
             cle_interop="75105_8884_00004",
+            ban_id="fd9736e8-9970-4127-84eb-f2886043c122",
             source="BAN",
             point=geom_bdg_paris.point_on_surface,
             street_number="4",
@@ -415,6 +418,7 @@ class TestDataGouvPublication(TestCase):
                 "addresses": [
                     {
                         "cle_interop_ban": "75105_8884_00004",
+                        "ban_id": "fd9736e8-9970-4127-84eb-f2886043c122",
                         "street_number": "4",
                         "street_rep": None,
                         "street": "rue scipion",
@@ -465,6 +469,7 @@ class TestDataGouvPublication(TestCase):
                 "addresses": [
                     {
                         "cle_interop_ban": "75105_8884_00004",
+                        "ban_id": "fd9736e8-9970-4127-84eb-f2886043c122",
                         "street_number": "4",
                         "street_rep": None,
                         "street": "rue scipion",
@@ -473,6 +478,7 @@ class TestDataGouvPublication(TestCase):
                     },
                     {
                         "cle_interop_ban": "75105_8884_00005",
+                        "ban_id": None,
                         "street_number": "6",
                         "street_rep": None,
                         "street": "rue hello",
@@ -1985,6 +1991,78 @@ class TestNationalArchive(TransactionTestCase):
         (quote_row,) = [row for row in rows if row[0] == "BDG-QUOTE"]
         self.assertEqual(quote_row[3], 'built "a"\nb')
         self.assertEqual(json.loads(quote_row[5])[0]["street"], 'rue "du"\nport')
+
+    def test_addresses_hold_their_ban_id(self):
+        """
+        Input: an address with a BAN ID and one without, both linked to a building in
+        75 (copied from the department file) and to a building outside every
+        department (exported fresh); both departments exported.
+        Expected: in the national file, both buildings have the two addresses with the
+        same keys, ban_id being the UUID for the first and null for the second.
+        """
+        with_ban_id = Address.objects.create(
+            cle_interop="75105_8884_00004",
+            ban_id="fd9736e8-9970-4127-84eb-f2886043c122",
+            street_number="4",
+            street="rue scipion",
+            city_zipcode="75005",
+            city_name="Paris",
+        )
+        without_ban_id = Address.objects.create(
+            cle_interop="75105_8884_00005",
+            street_number="6",
+            street_rep="bis",
+            street="rue scipion",
+            city_zipcode="75005",
+            city_name="Paris",
+        )
+        address_ids = [with_ban_id.internal_id, without_ban_id.internal_id]
+        point_building(
+            rnb_id="BDG-COPIED",
+            wkt="POINT(2.4 48.5)",
+            addresses_internal_id=address_ids,
+        )
+        point_building(
+            rnb_id="BDG-FRESH",
+            wkt="POINT(10 48.5)",
+            addresses_internal_id=address_ids,
+        )
+        self.export_department("75")
+        self.export_department("93")
+
+        with self.assertLogs(level="INFO") as logs:
+            archive_path = self.build_national()
+
+        self.assertIn("1 fresh rows exported", "\n".join(logs.output))
+        with ZipFile(archive_path) as archive, io.TextIOWrapper(
+            archive.open("RNB_nat.csv"), encoding="utf-8", newline=""
+        ) as f:
+            addresses = {
+                row["rnb_id"]: json.loads(row["addresses"])
+                for row in csv.DictReader(f, delimiter=";")
+            }
+        expected = [
+            {
+                "cle_interop_ban": "75105_8884_00004",
+                "ban_id": "fd9736e8-9970-4127-84eb-f2886043c122",
+                "street_number": "4",
+                "street_rep": None,
+                "street": "rue scipion",
+                "city_zipcode": "75005",
+                "city_name": "Paris",
+            },
+            {
+                "cle_interop_ban": "75105_8884_00005",
+                "ban_id": None,
+                "street_number": "6",
+                "street_rep": "bis",
+                "street": "rue scipion",
+                "city_zipcode": "75005",
+                "city_name": "Paris",
+            },
+        ]
+        self.assertEqual(addresses["BDG-COPIED"], expected)
+        self.assertEqual(addresses["BDG-FRESH"], expected)
 
     @mock.patch.dict(os.environ, {"ENABLE_DATAGOUV_PUBLICATION": "true"})
     @mock.patch("batid.services.data_gouv_publication.upload_to_s3")
