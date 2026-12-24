@@ -5,6 +5,7 @@ from batid.exceptions import (
     BANAPIDown,
     BANBadRequest,
     BANBadResultType,
+    BANBanIdMismatch,
     BANCleInteropConflict,
     BANUnknownCleInterop,
     CantBuildAddressFromBANId,
@@ -250,10 +251,49 @@ class Address(models.Model):
         if address is not None:
             return address
 
-        # The address is unknown, we fetch it from BAN API
+        return Address.create_address_from_api(None, cle_interop)
+
+    @staticmethod
+    def create_address_from_api(
+        ban_id: UUID | None, cle_interop: str | None
+    ) -> "Address":
+        """
+        Fetch an address unknown locally from the BAN API and save it (see
+        save_new_address). The caller has checked that no local address
+        matches.
+
+        The address is fetched by its interop key: the BAN API does not give
+        what we need from a BAN ID alone. Without a key, there is nothing to
+        fetch the address with. If a ban_id is given, it is the BAN ID the
+        caller holds for this key: it is checked against the one the BAN gives
+        to the key, as a safety. A BAN lookup without BAN ID does not
+        contradict it.
+
+        Raises:
+        - CantBuildAddressFromBANId if there is no interop key (a BAN ID alone
+          is not enough). The BAN API is not queried;
+        - BANBanIdMismatch if ban_id is given and the BAN gives the key another
+          BAN ID. Nothing is saved;
+        - BANUnknownCleInterop if the BAN does not know the key;
+        - BANBadRequest if the BAN API answers 400;
+        - BANAPIDown if the BAN API answers another error;
+        - the exceptions of save_new_address.
+        See this discussion:
+        https://github.com/fab-geocommuns/RNB-coeur/pull/1296#discussion_r4962290319
+        """
+        if cle_interop is None:
+            raise CantBuildAddressFromBANId
+
         data = Address._fetch_ban_address_by_cle_interop(cle_interop)
         if data is None:
             raise BANUnknownCleInterop
+
+        if ban_id is not None and data.get("banId"):
+            if str(data["banId"]).lower() != str(ban_id).lower():
+                raise BANBanIdMismatch(
+                    f"La BAN donne à la clé {cle_interop} le BAN ID {data['banId']}, "
+                    f"pas {ban_id}"
+                )
 
         return Address.save_new_address(data)
 
@@ -284,28 +324,6 @@ class Address(models.Model):
         return Address._pick_match(
             Address.objects.filter(cle_interop__iexact=cle_interop), cle_interop
         )
-
-    @staticmethod
-    def fetch_or_create_from_ban_id(ban_id: UUID | str) -> "Address":
-        """
-        Return the local address holding this BAN ID.
-
-        Raises:
-        - BANBadRequest if the BAN ID is not a UUID;
-        - CantBuildAddressFromBANId if no local address holds this BAN ID.
-        """
-        ban_id = Address._valid_ban_id(ban_id)
-
-        # Check if we know this address in our db
-        address = Address.objects.filter(ban_id=ban_id).first()
-        if address is not None:
-            return address
-
-        # Here we should fetch the BAN API using a ban_id to create a new address in db
-        # The problem is the BAN api does not provide the right information
-        # See this discussion: https://github.com/fab-geocommuns/RNB-coeur/pull/1296#discussion_r4962290319
-
-        raise CantBuildAddressFromBANId
 
     @staticmethod
     def internal_ids_from_cle_interop(

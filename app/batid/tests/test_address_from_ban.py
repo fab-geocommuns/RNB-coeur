@@ -5,6 +5,7 @@ import requests
 from batid.exceptions import (
     BANAPIDown,
     BANBadRequest,
+    BANBanIdMismatch,
     BANUnknownCleInterop,
     CantBuildAddressFromBANId,
     InvalidWGS84Geometry,
@@ -18,9 +19,9 @@ from django.core.cache import cache
 from django.test import TestCase
 
 LOOKUP_URL = "https://plateforme.adresse.data.gouv.fr/lookup/"
-ADDRESS_URL = "https://plateforme.adresse.data.gouv.fr/api/address/"
 
 BAN_ID = "ca1fbdc3-cdf6-4365-b25e-b257c8e5b7e6"
+OTHER_BAN_ID = "8deabf5c-804a-4041-a5b0-650edc29e5dc"
 INSEE_CODE = "75107"
 
 
@@ -37,18 +38,6 @@ def lookup_data(cle_interop, ban_id=None, insee_code=INSEE_CODE):
         "codePostal": "75007",
         "voie": {"nomVoie": "Avenue de Ségur"},
         "commune": {"nom": "Paris 7e Arrondissement", "code": insee_code},
-    }
-
-
-def address_data(ban_id, cle_interop, is_active=True):
-    """An /api/address/<ban_id> answer of the BAN API, in its real format."""
-    return {
-        "status": "success",
-        "response": {
-            "id": ban_id,
-            "isActive": is_active,
-            "meta": {"bal": {"cleInterop": cle_interop}},
-        },
     }
 
 
@@ -136,52 +125,16 @@ class FetchOrCreateAddressLocalTest(TestCase):
         self.assertEqual(result, address)
         get_mock.assert_not_called()
 
-    def test_ban_id_held_locally(self, get_mock):
+    def test_create_address_from_api_without_cle_interop(self, get_mock):
         """
-        Input: BAN_ID (as a UUID), held by a local address.
-        Expected: this address is returned, no BAN query.
-        """
-        address = create_address("75107_8909_00002_b", ban_id=BAN_ID)
-
-        result = Address.fetch_or_create_from_ban_id(UUID(BAN_ID))
-
-        self.assertEqual(result, address)
-        get_mock.assert_not_called()
-
-    def test_ban_id_unknown_locally(self, get_mock):
-        """
-        Input: BAN_ID (as a str), held by no local address, even though a local
-        address holds a BAN ID-less key and the BAN could know BAN_ID.
+        Input: create_address_from_api with BAN_ID and no interop key.
         Expected: CantBuildAddressFromBANId, no BAN query, nothing is created.
         """
-        create_address("75107_8909_00002_b")
-        get_mock.side_effect = fake_ban(
-            {
-                f"{ADDRESS_URL}{BAN_ID}": (
-                    200,
-                    address_data(BAN_ID, "75107_8909_00002_b"),
-                ),
-                f"{LOOKUP_URL}75107_8909_00002_b": (
-                    200,
-                    lookup_data("75107_8909_00002_b", BAN_ID),
-                ),
-            }
-        )
-
         with self.assertRaises(CantBuildAddressFromBANId):
-            Address.fetch_or_create_from_ban_id(BAN_ID)
+            Address.create_address_from_api(UUID(BAN_ID), None)
 
         get_mock.assert_not_called()
-        self.assertEqual(Address.objects.count(), 1)
-
-    def test_invalid_ban_id(self, get_mock):
-        """
-        Input: a BAN ID which is not a UUID.
-        Expected: BANBadRequest, no BAN query.
-        """
-        with self.assertRaises(BANBadRequest):
-            Address.fetch_or_create_from_ban_id("nope")
-        get_mock.assert_not_called()
+        self.assertEqual(Address.objects.count(), 0)
 
     def test_add_addresses_dedupes(self, get_mock):
         """
@@ -290,6 +243,55 @@ class FetchOrCreateAddressFromBanTest(TestCase):
         with self.assertRaises(BANUnknownCleInterop):
             Address.fetch_or_create_from_cle_interop("75107_8909_00002_b")
         self.assertEqual(Address.objects.count(), 0)
+
+    def test_create_address_from_api_other_ban_id(self, get_mock):
+        """
+        Input: create_address_from_api with BAN_ID and a key which the BAN
+        lookup gives OTHER_BAN_ID (reliable city).
+        Expected: BANBanIdMismatch, nothing is created.
+        """
+        key = "75107_8909_00002_b"
+        get_mock.side_effect = fake_ban(
+            {f"{LOOKUP_URL}{key}": (200, lookup_data(key, OTHER_BAN_ID))}
+        )
+
+        with self.assertRaises(BANBanIdMismatch):
+            Address.create_address_from_api(UUID(BAN_ID), key)
+
+        self.assertEqual(Address.objects.count(), 0)
+
+    def test_create_address_from_api_same_ban_id(self, get_mock):
+        """
+        Input: create_address_from_api with BAN_ID and a key which the BAN
+        lookup gives BAN_ID in upper case (reliable city).
+        Expected: the address is created with BAN_ID, no mismatch.
+        """
+        key = "75107_8909_00002_b"
+        get_mock.side_effect = fake_ban(
+            {f"{LOOKUP_URL}{key}": (200, lookup_data(key, BAN_ID.upper()))}
+        )
+
+        result = Address.create_address_from_api(UUID(BAN_ID), key)
+
+        self.assertEqual(result.cle_interop, key)
+        self.assertEqual(result.ban_id, UUID(BAN_ID))
+
+    def test_create_address_from_api_lookup_without_ban_id(self, get_mock):
+        """
+        Input: create_address_from_api with BAN_ID and a key which the BAN
+        lookup gives without BAN ID.
+        Expected: the address is created without BAN ID, no mismatch (nothing
+        shows the key has been reassigned).
+        """
+        key = "75107_8909_00002_b"
+        get_mock.side_effect = fake_ban(
+            {f"{LOOKUP_URL}{key}": (200, lookup_data(key, None))}
+        )
+
+        result = Address.create_address_from_api(UUID(BAN_ID), key)
+
+        self.assertEqual(result.cle_interop, key)
+        self.assertIsNone(result.ban_id)
 
     def test_cle_interop_bad_request(self, get_mock):
         """
