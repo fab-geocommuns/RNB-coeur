@@ -1,4 +1,6 @@
+import io
 import json
+import logging
 import os
 import runpy
 from datetime import datetime
@@ -1270,3 +1272,11 @@ def assert_notified(*, test, notify, user, change, between) -> None:
     test.assertEqual(kwargs["change"], change)
     start, end = between
     test.assertTrue(start <= datetime.fromisoformat(kwargs["changed_at"]) <= end)
+
+
+def capture_console(test) -> io.StringIO:
+    """What the `console` log handler writes until the end of the test."""
+    console = logging.getHandlerByName("console")
+    stream = io.StringIO()
+    test.addCleanup(console.setStream, console.setStream(stream))
+    return stream
