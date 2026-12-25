@@ -380,7 +380,7 @@ def publish_area_or_report(*, area: str, run_id: str | None = None) -> str:
     return "done"
 
 
-@shared_task
+@shared_task(base=ReplayableTask)
 def publish_datagouv_national(*, run_id: str | None = None):
     result = publish_area_or_report(area="nat", run_id=run_id)
     if run_id:
@@ -409,7 +409,7 @@ def _notify_datagouv_summary(run_id: str) -> None:
     )
 
 
-@shared_task
+@shared_task(base=ReplayableTask)
 def publish_datagouv_dpt(dept: str, *, run_id: str | None = None):
     return publish_area_or_report(area=dept, run_id=run_id)
 
