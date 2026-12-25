@@ -134,6 +134,8 @@ class SessionTest(APITestCase):
         Expected: 204; both sessions get 401, the API key still gets 200.
         """
         sessions = [self.login(), self.login()]
+        # The reset token hashes last_login, which the logins have just moved
+        self.user.refresh_from_db()
         token = default_token_generator.make_token(self.user)
 
         response = self.client.patch(
@@ -148,6 +150,26 @@ class SessionTest(APITestCase):
         for session_id in sessions:
             self.assertEqual(self.get(STATUS_URL, session_id).status_code, 401)
         self.assertEqual(self.get(STATUS_URL, self.api_key).status_code, 200)
+
+    def test_login_expires_an_earlier_reset_link(self):
+        """
+        Input: a reset link sent, then a login, then the link used.
+        Expected: 404 and the password is unchanged.
+        """
+        token = default_token_generator.make_token(self.user)
+        self.login()
+
+        response = self.client.patch(
+            f"/api/alpha/auth/change_password/{get_user_id_b64(self.user)}/{token}",
+            {
+                "password": "An0ther-Passw0rd-7y!",
+                "confirm_password": "An0ther-Passw0rd-7y!",
+            },
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(PASSWORD))
 
     def test_password_change_in_django_admin_closes_sessions_and_keeps_keys(self):
         """
