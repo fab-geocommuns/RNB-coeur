@@ -51,6 +51,7 @@ from api_alpha.utils.sandbox_client import (
 )
 from batid.exceptions import (
     BANAPIDown,
+    BANBadRequest,
     BANBadResultType,
     BANInvalidBanId,
     BANUnknownCleInterop,
@@ -303,8 +304,11 @@ class BuildingAddressView(RNBLoggingMixin, APIView):
                             }
                         },
                     },
+                    "400": {
+                        "description": "Requête invalide : paramètre manquant, interdit ou mal formaté, ou texte `q` refusé par la BAN (il doit contenir entre 3 et 200 caractères et commencer par une lettre ou un chiffre)."
+                    },
                     "503": {
-                        "description": "La BAN a répondu en erreur (recherche par `q` uniquement) : service indisponible, `q` refusé par la BAN (par exemple s'il fait moins de 3 caractères), ou identifiant BAN invalide renvoyé par la BAN."
+                        "description": "Recherche par `q` uniquement : la BAN est injoignable, trop lente ou en erreur, ou elle a renvoyé un identifiant BAN invalide."
                     },
                 },
             }
@@ -333,6 +337,15 @@ class BuildingAddressView(RNBLoggingMixin, APIView):
                 geocoder = BanGeocoder()
                 try:
                     best_result = geocoder.cle_interop_ban_best_result({"q": q})
+                except BANBadRequest:
+                    return Response(
+                        {
+                            "q": [
+                                "Texte refusé par la BAN : il doit contenir entre 3 et 200 caractères et commencer par une lettre ou un chiffre."
+                            ]
+                        },
+                        status=400,
+                    )
                 except BANAPIDown:
                     raise ServiceUnavailable(detail="BAN API is currently down")
                 except BANInvalidBanId as error:
