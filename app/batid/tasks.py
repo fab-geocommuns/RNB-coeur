@@ -337,17 +337,18 @@ def _published_area_cache_key(*, run_id: str, area: str) -> str:
     return f"datagouv_published:{run_id}:{area}"
 
 
-def _count_published_area(*, run_id: str, area: str) -> None:
-    """In the shared cache: a run (~35 h) outlives the Celery results. One key per area:
-    a replayed area counts once. A lost count makes the summary alert."""
+def _record_area_outcome(*, run_id: str, area: str, published: bool) -> None:
+    """In the shared cache: a run (~35 h) outlives the Celery results. One key per area,
+    holding its last attempt: a replayed area counts once, and no longer counts if its
+    replay fails. A lost success makes the summary alert."""
     try:
         cache.set(
             _published_area_cache_key(run_id=run_id, area=area),
-            True,
+            published,
             timeout=DATAGOUV_RUN_CACHE_TIMEOUT,
         )
     except Exception:
-        logger.exception("data.gouv.fr published areas count failed")
+        logger.exception("data.gouv.fr area outcome not recorded")
 
 
 def publish_area_or_report(*, area: str, run_id: str | None = None) -> str:
@@ -358,8 +359,10 @@ def publish_area_or_report(*, area: str, run_id: str | None = None) -> str:
     alerts once. Other failures go to Sentry (logger.exception) and to the tech
     Tchap room.
     """
+    published = False
     try:
         published = publish(area=area, run_id=run_id)
+        return "done"
     except DataGouvAccessDenied:
         raise
     except Exception as e:
@@ -375,9 +378,9 @@ def publish_area_or_report(*, area: str, run_id: str | None = None) -> str:
             # Tchap down must not stop the chain either; Sentry already has the publication error.
             logger.exception("Tchap notification failed")
         return "failed"
-    if run_id and published:
-        _count_published_area(run_id=run_id, area=area)
-    return "done"
+    finally:
+        if run_id:
+            _record_area_outcome(run_id=run_id, area=area, published=published)
 
 
 @shared_task(base=ReplayableTask)
@@ -393,10 +396,10 @@ def _notify_datagouv_summary(run_id: str) -> None:
     total = len(areas)
     published: int | str
     try:
-        published = len(
+        published = sum(
             cache.get_many(
                 [_published_area_cache_key(run_id=run_id, area=area) for area in areas]
-            )
+            ).values()
         )
     except Exception:
         # The national file is already published: a cache outage must not fail its task

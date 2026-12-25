@@ -1459,6 +1459,35 @@ class TestDataGouvPublishTasks(TestCase):
             details=[("Zones publiées", "2 sur 3")],
         )
 
+    @mock.patch("batid.tasks.dpts_list", return_value=["49", "50"])
+    @mock.patch("batid.tasks.notify_tech")
+    @mock.patch("batid.tasks.notify_tech_or_log")
+    @mock.patch("batid.tasks.publish")
+    def test_summary_does_not_count_a_zone_whose_replay_failed(
+        self, publish_mock, summary_mock, notify_tech_mock, dpts_list_mock
+    ):
+        """
+        Input: departments limited to 49 and 50, one run id: 49 is published, then its
+        replay fails (any error, or a refused key); 50 and the national file are
+        published.
+        Expected: one ALERT summary with "2 sur 3" in both cases: the first success of
+        49 does not hide the failure of its replay.
+        """
+        for error in (Exception("boom"), DataGouvAccessDenied("HTTP 403")):
+            with self.subTest(error=error):
+                run_id = uuid.uuid4().hex
+                publish_mock.side_effect = [True, error, True, True]
+                summary_mock.reset_mock()
+
+                for area in ("49", "49", "50", "nat"):
+                    get_area_publish_task(area, run_id=run_id).apply(throw=False)
+
+                summary_mock.assert_called_once_with(
+                    level=TchapLevel.ALERT,
+                    title="Publication data.gouv terminée",
+                    details=[("Zones publiées", "2 sur 3")],
+                )
+
     @mock.patch("batid.tasks.notify_tech_or_log")
     @mock.patch("batid.tasks.publish", return_value=False)
     def test_disabled_publication_is_not_counted(self, publish_mock, summary_mock):
