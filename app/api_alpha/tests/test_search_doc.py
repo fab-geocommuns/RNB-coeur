@@ -192,6 +192,16 @@ class SearchDocTest(APITestCase):
         _, operation = self._operation("address")
         self.assertIn("503", operation["responses"])
 
+    def test_address_refused_text_is_documented_as_400(self):
+        """
+        Input: the documented error responses of the address search.
+        Expected: a text refused by the BAN is described by the 400, not by the 503.
+        """
+        _, operation = self._operation("address")
+        responses = operation["responses"]
+        self.assertIn("refusé par la BAN", responses["400"]["description"])
+        self.assertNotIn("refusé par la BAN", responses["503"]["description"])
+
     # ---------- plot
 
     def test_plot(self):

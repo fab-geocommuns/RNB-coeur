@@ -3,23 +3,31 @@ from io import StringIO
 from uuid import UUID
 
 import requests
-from batid.exceptions import BANAPIDown, BANInvalidBanId
+from batid.exceptions import BANAPIDown, BANBadRequest, BANInvalidBanId
 from requests import Response
 
 
 class BanGeocoder:
     GEOCODE_URL = "https://data.geopf.fr/geocodage/search/"
     REVERSE_URL = "https://data.geopf.fr/geocodage/reverse/?lon={lng}&lat={lat}"
+    # Seconds to connect, then to wait for the answer
+    GEOCODE_TIMEOUT = (3, 5)
 
     def geocode(self, params: dict) -> requests.Response:
         # available params are documented here : https://adresse.data.gouv.fr/api-doc/adresse
 
-        response = requests.get(self.GEOCODE_URL, params=params)
+        try:
+            response = requests.get(
+                self.GEOCODE_URL, params=params, timeout=self.GEOCODE_TIMEOUT
+            )
+        except requests.RequestException as error:
+            raise BANAPIDown from error
 
         if response.status_code == 200:
             return response
-        else:
-            raise BANAPIDown
+        if response.status_code == 400:
+            raise BANBadRequest
+        raise BANAPIDown
 
     def reverse(self, lat: float, lng: float) -> requests.Response:
         url = self.REVERSE_URL.format(lat=lat, lng=lng)
