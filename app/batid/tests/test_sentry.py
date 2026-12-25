@@ -33,7 +33,9 @@ logger = logging.getLogger("rnb.test")
 
 # Sentry joins the source code around each stack frame: here, the test itself.
 SOURCE_KEYS = {"pre_context", "context_line", "post_context"}
-PRIVATE_PARAMETER = re.compile(r"<(?:\w+:)?\w*(?:email|token|secret|user_id_b64)\w*>")
+PRIVATE_PARAMETER = re.compile(
+    r"<(?:\w+:)?\w*(?:email|token|secret|user_id_b64|username)\w*>"
+)
 
 
 def _without_source(value):
@@ -99,10 +101,10 @@ class SentryFiltersTest(SimpleTestCase):
 
     def test_private_routes_are_masked(self):
         """
-        Input: every route whose parameter holds an e-mail, a token, a secret
-        or a user id in base64, with a recognisable value in it.
+        Input: every route whose parameter holds an e-mail, a token, a secret,
+        a username or a user id in base64, with a recognisable value in it.
         Expected: the value is masked. A failure here means a new private route
-        is missing from PRIVATE_PATH.
+        is missing from PRIVATE_PATH or USERNAME_PATH.
         """
         private_routes = [
             route
@@ -177,6 +179,17 @@ class SentryPrivacyTest(TestCase):
         for item_type in ("event", "transaction"):
             (payload,) = self.transport.payloads(item_type)
             self.assertEqual(payload["user"], {"id": str(self.user.pk)})
+
+    def test_username_in_the_url(self):
+        """
+        Input: a request for the trophies of o'canary. ProConnect accounts take
+        their username from the e-mail, which may hold a quote.
+        Expected: one transaction, without the username.
+        """
+        self._call(RequestFactory().get("/api/alpha/user/o'canary/trophies/"))
+
+        self._assert_not_sent("canary")
+        self.assertEqual(len(self.transport.payloads("transaction")), 1)
 
     def test_duplicate_account(self):
         """
