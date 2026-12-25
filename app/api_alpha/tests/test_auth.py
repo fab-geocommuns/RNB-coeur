@@ -698,6 +698,20 @@ class ContainerLogsTest(APITestCase):
 
         self.assertIn("unique_user_email", self._logs_without_email())
 
+    def test_pro_connect_callback(self):
+        """
+        Input: the return from ProConnect, with a code and an invalid state.
+        Expected: both values are masked, the rest of the URL is readable.
+        """
+        self.client.get(
+            "/api/alpha/auth/pro_connect/callback/?code=canarycode&state=canarystate&page=2"
+        )
+
+        self.assertIn(
+            "/callback/?code=[Filtered]&state=[Filtered]&page=2\n",
+            self.console.getvalue(),
+        )
+
     def test_other_lines_are_unchanged(self):
         """
         Input: a request whose URL holds no personal data.
