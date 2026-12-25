@@ -12,13 +12,12 @@ https://docs.djangoproject.com/en/3.0/ref/settings/
 
 import os
 
-import sentry_sdk
 from django.utils.csp import CSP
 from kombu import Exchange, Queue
-from sentry_sdk.integrations.django import DjangoIntegration
 
 from app.mfa_enforcement import MFAEnforcement
 from app.schedule import get_celery_beat_schedule
+from app.sentry import init_sentry
 
 # Build paths inside the project like this: os.path.join(BASE_DIR, ...)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -387,26 +386,14 @@ TCHAP_NOTIFICATIONS = (
 
 sentry_dsn = os.environ.get("SENTRY_DSN", None)
 if sentry_dsn:
-    sentry_sdk.init(
-        dsn=sentry_dsn,
-        integrations=[
-            DjangoIntegration(),
-        ],
-        # Set traces_sample_rate to 1.0 to capture 100%
-        # of transactions for performance monitoring.
-        # We recommend adjusting this value in production.
-        traces_sample_rate=0.01,
-        # If you wish to associate users to errors (assuming you are using
-        # django.contrib.auth) you may enable sending PII data.
-        send_default_pii=True,
-        environment=os.environ.get("SENTRY_ENV"),
-    )
+    init_sentry(dsn=sentry_dsn, environment=os.environ.get("SENTRY_ENV"))
 
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "formatters": {
         "gunicorn_style": {
+            "class": "app.redaction.RedactingFormatter",
             "format": "[%(asctime)s] [%(process)d] [%(levelname)s] %(message)s",
             "datefmt": "%Y-%m-%d %H:%M:%S %z",
         },

@@ -1,9 +1,12 @@
+import io
 import json
+import logging
 import os
 import runpy
 from datetime import datetime
 from unittest import mock
 
+import sentry_sdk
 from batid.models import Address, Building, City
 from django.contrib.gis.geos import GEOSGeometry
 from django_otp import DEVICE_ID_SESSION_KEY
@@ -11,8 +14,10 @@ from django_otp.oath import totp
 from django_otp.plugins.otp_static.models import StaticDevice
 from django_otp.plugins.otp_totp.models import TOTPDevice
 from requests import Response
+from sentry_sdk.transport import Transport
 
 from app import settings as settings_module
+from app.sentry import init_sentry
 
 # Complete Tchap configuration, for tests that let notify_tech reach requests.put
 TCHAP_ENV = {
@@ -1270,3 +1275,48 @@ def assert_notified(*, test, notify, user, change, between) -> None:
     test.assertEqual(kwargs["change"], change)
     start, end = between
     test.assertTrue(start <= datetime.fromisoformat(kwargs["changed_at"]) <= end)
+
+
+class CapturingTransport(Transport):
+    """Keeps what Sentry would receive instead of sending it."""
+
+    def __init__(self):
+        super().__init__()
+        self.envelopes = []
+
+    def capture_envelope(self, envelope):
+        self.envelopes.append(envelope)
+
+    def payloads(self, item_type: str | None = None) -> list[dict]:
+        """Content of every captured item, or of those of one type."""
+        sentry_sdk.flush()
+        return [
+            json.loads(item.get_bytes())
+            for envelope in self.envelopes
+            for item in envelope.items
+            if item_type in (None, item.type)
+        ]
+
+
+def capture_sentry(test) -> CapturingTransport:
+    """Run Sentry as the settings do, every trace kept, until the end of the test."""
+    transport = CapturingTransport()
+    previous_client = sentry_sdk.get_client()
+    init_sentry(
+        dsn="https://public@sentry.invalid/1",
+        environment=None,
+        traces_sample_rate=1.0,
+        transport=transport,
+    )
+    test.addCleanup(sentry_sdk.get_global_scope().set_client, previous_client)
+    test.addCleanup(sentry_sdk.get_client().close)
+    sentry_sdk.get_isolation_scope().clear_breadcrumbs()
+    return transport
+
+
+def capture_console(test) -> io.StringIO:
+    """What the `console` log handler writes until the end of the test."""
+    console = logging.getHandlerByName("console")
+    stream = io.StringIO()
+    test.addCleanup(console.setStream, console.setStream(stream))
+    return stream

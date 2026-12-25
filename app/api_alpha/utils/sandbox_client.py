@@ -52,7 +52,6 @@ class SandboxClient:
 
     def _request(self, method: str, path: str, **kwargs) -> requests.Response:
         url = f"{self.base_url.rstrip('/')}/api/alpha/{path}"
-        print("Sandbox client request: ", method, url)
         response = requests.request(
             method,
             url,

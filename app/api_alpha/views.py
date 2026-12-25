@@ -886,7 +886,7 @@ class GetCurrentUserTokens(APIView):
             user=user
         )  # Exists because it's used to authenticate the request
 
-        sandbox_token = self._get_sandbox_token(user.email)
+        sandbox_token = self._get_sandbox_token(user)
 
         return Response(
             {
@@ -895,12 +895,12 @@ class GetCurrentUserTokens(APIView):
             }
         )
 
-    def _get_sandbox_token(self, user_email: str) -> str | None:
+    def _get_sandbox_token(self, user: User) -> str | None:
         if not settings.HAS_SANDBOX:
             return None
 
         try:
-            return SandboxClient().get_user_token(user_email)
+            return SandboxClient().get_user_token(user.email)
         except SandboxClientError as error:
             # Answering without a token is the right call either way: the user
             # sees their production token instead of an error page. But the two
@@ -909,13 +909,15 @@ class GetCurrentUserTokens(APIView):
             if error.status_code == http_status.HTTP_404_NOT_FOUND:
                 logger.warning(
                     "User %s has no sandbox account: they were never mirrored",
-                    user_email,
+                    user.pk,
                 )
                 sentry_sdk.capture_message(
                     "A production user has no sandbox account", level="warning"
                 )
             else:
-                logger.exception("Failed to fetch the sandbox token of %s", user_email)
+                logger.exception(
+                    "Failed to fetch the sandbox token of user %s", user.pk
+                )
                 sentry_sdk.capture_exception(error)
             return None
 

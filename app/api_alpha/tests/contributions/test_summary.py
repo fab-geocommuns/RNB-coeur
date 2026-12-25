@@ -9,7 +9,6 @@ from datetime import date, datetime, timedelta
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-import sentry_sdk
 from api_alpha.tests.test_schema_matches_api import _undocumented_keys
 from api_alpha.utils.rnb_doc import build_schema_all_endpoints
 from batid.models import (
@@ -35,6 +34,7 @@ from batid.services.kpi import (
     KPI_BUILDING_CHANGES_IMPORT_BDTOPO,
 )
 from batid.tests.factories.users import ContributorUserFactory, UserFactory
+from batid.tests.helpers import capture_sentry
 from django.conf import settings
 from django.contrib.gis.geos import Polygon
 from django.core.cache import cache
@@ -43,8 +43,6 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from openapi_schema_validator import OAS31Validator, validate
 from rest_framework.test import APITestCase
-from sentry_sdk.integrations.django import DjangoIntegration
-from sentry_sdk.transport import Transport
 
 PARIS = ZoneInfo("Europe/Paris")
 # "now" used by the service tests: 15 October 2026, noon in Paris.
@@ -1223,29 +1221,13 @@ class ContributionSummaryApiTest(APITestCase):
 
     def test_failed_refresh_is_sent_to_sentry_once(self):
         """
-        Input: Sentry set up as in the settings (Django integration, default
-        ones kept), an outdated cached summary, and a refresh that raises.
+        Input: Sentry with the configuration of the settings, an outdated
+        cached summary, and a refresh that raises.
         Expected: the error reaches Sentry through logger.exception, as a
         single event (no explicit capture needed).
         """
 
-        class CapturingTransport(Transport):
-            def __init__(self, options=None):
-                super().__init__(options)
-                self.envelopes = []
-
-            def capture_envelope(self, envelope):
-                self.envelopes.append(envelope)
-
-        transport = CapturingTransport()
-        previous_client = sentry_sdk.get_client()
-        sentry_sdk.init(
-            dsn="https://public@sentry.invalid/1",
-            integrations=[DjangoIntegration()],
-            transport=transport,
-        )
-        self.addCleanup(sentry_sdk.get_global_scope().set_client, previous_client)
-        self.addCleanup(sentry_sdk.get_client().close)
+        transport = capture_sentry(self)
         cache.set(
             SUMMARIES_CACHE_KEY,
             {"data": {"30": {"stale": True}}, "fresh_until": time.time() - 1},
@@ -1258,14 +1240,8 @@ class ContributionSummaryApiTest(APITestCase):
             side_effect=DatabaseError("connection lost"),
         ):
             contribution_summary.get_contribution_summary(30)
-        sentry_sdk.flush()
 
-        events = [
-            item.payload.json
-            for envelope in transport.envelopes
-            for item in envelope.items
-            if item.type == "event"
-        ]
+        events = transport.payloads("event")
         self.assertEqual(len(events), 1)
         self.assertEqual(
             events[0]["exception"]["values"][-1]["value"], "connection lost"
