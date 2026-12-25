@@ -1,6 +1,6 @@
 import base64
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import User, update_last_login
 from knox.models import AuthToken
 
 
@@ -32,7 +32,12 @@ def get_user_organization_name(user: User) -> str | None:
 
 def login_response_body(user: User) -> dict:
     """Body returned to a client that just logged in: a new session id and its
-    identity. Each login opens its own session."""
+    identity. Each login opens its own session.
+
+    Every login goes through here, so last_login is written here: it tells whether
+    an account was used when investigating a leak.
+    """
+    update_last_login(sender=User, user=user)
     _, session_id = AuthToken.objects.create(user=user)
     return {
         "id": user.id,  # type: ignore[attr-defined]
