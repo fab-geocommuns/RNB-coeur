@@ -1,6 +1,7 @@
 import json
 from unittest import mock
 
+import requests
 from batid.models import Address, Building
 from batid.tests.factories.users import ContributorUserFactory
 from django.contrib.gis.geos import GEOSGeometry
@@ -582,14 +583,57 @@ class BuildingAddressViewTest(APITestCase):
         self.assertEqual(data["results"], None)
 
     @mock.patch("batid.services.geocoders.requests.get")
-    @override_settings(BUILDING_OVERLAP_THRESHOLD=1.1)
-    def test_address_ban_5XX(self, get_mock):
-        get_mock.return_value.status_code = 500
-        q = "1 route de Toulouse"
-        get_mock.return_value.json.return_value = {"status": "error"}
+    def test_q_refused_by_ban_is_a_400(self, get_mock):
+        """
+        Input: a q starting with a dash, then one of 2 characters, the BAN answering
+        400 to both.
+        Expected: 400, with the same message under "q", giving the rule to follow.
+        """
+        get_mock.return_value.status_code = 400
 
-        r = self.client.get(f"/api/alpha/buildings/address/?q={q}")
-        self.assertEqual(r.status_code, 503)
+        for q in ("- PLACE SAINT EXUPERY, 51120 SEZANNE", "ab"):
+            with self.subTest(q=q):
+                r = self.client.get(self.URL, {"q": q})
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(
+                    r.json(),
+                    {
+                        "q": [
+                            "Texte refusé par la BAN : il doit contenir entre 3 et 200 caractères et commencer par une lettre ou un chiffre."
+                        ]
+                    },
+                )
+
+    @mock.patch("batid.services.geocoders.requests.get")
+    def test_ban_error_is_a_503(self, get_mock):
+        """
+        Input: a valid q, the BAN answering 500, then 429.
+        Expected: 503 each time.
+        """
+        for ban_status in (500, 429):
+            with self.subTest(ban_status=ban_status):
+                get_mock.return_value.status_code = ban_status
+                r = self.client.get(self.URL, {"q": "1 route de Toulouse"})
+                self.assertEqual(r.status_code, 503)
+
+    @mock.patch("batid.services.geocoders.requests.get")
+    def test_unreachable_ban_is_a_503(self, get_mock):
+        """
+        Input: a valid q, the BAN being too slow to connect, too slow to answer, then
+        unreachable.
+        Expected: 503 each time, the BAN being called with a limit of 3 s to connect
+        and 5 s to answer.
+        """
+        for error in (
+            requests.ConnectTimeout,
+            requests.ReadTimeout,
+            requests.ConnectionError,
+        ):
+            with self.subTest(error=error.__name__):
+                get_mock.side_effect = error
+                r = self.client.get(self.URL, {"q": "1 route de Toulouse"})
+                self.assertEqual(r.status_code, 503)
+                self.assertEqual(get_mock.call_args.kwargs["timeout"], (3, 5))
 
     URL = "/api/alpha/buildings/address/"
     BAN_ID = "fd9736e8-9970-4127-84eb-f2886043c122"
