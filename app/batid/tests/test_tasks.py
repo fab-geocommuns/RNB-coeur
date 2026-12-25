@@ -53,8 +53,9 @@ class TestAcksLateTasks(SimpleTestCase):
     def test_acks_late_tasks(self):
         """
         Input: every Celery task registered under batid.tasks.
-        Expected: the tasks with acks_late=True are exactly the 12 import tasks of #1144;
-        sending tasks and update_all_cities_ban_ids_reliability stay acked on start.
+        Expected: the tasks with acks_late=True are exactly the 12 import tasks of #1144
+        and the 2 data.gouv.fr publication tasks of #1209; sending tasks and
+        update_all_cities_ban_ids_reliability stay acked on start.
         """
         acks_late_tasks = {
             name
@@ -78,6 +79,8 @@ class TestAcksLateTasks(SimpleTestCase):
                     "geocode_obsolete_addresses_task",
                     "update_addresses_from_ban_comparison_task",
                     "replace_obsolete_addresses_from_geocoding_task",
+                    "publish_datagouv_dpt",
+                    "publish_datagouv_national",
                 ]
             },
         )

@@ -42,11 +42,16 @@ from batid.services.data_gouv_publication import (
     publish_on_data_gouv_with_retries,
     remove_previous_run_directories,
     run_directory,
+    sha1sum,
     update_resource_metadata,
     upload_to_s3,
 )
 from batid.services.tchap import Code, TchapLevel
-from batid.tasks import publish_datagouv_all, publish_datagouv_national
+from batid.tasks import (
+    publish_datagouv_all,
+    publish_datagouv_dpt,
+    publish_datagouv_national,
+)
 from batid.tests.factories.users import ContributorUserFactory
 from celery import chain
 from django.contrib.gis.geos import GEOSGeometry
@@ -1084,6 +1089,88 @@ class TestDataGouvPublication(TestCase):
 
         self.assertEqual(data_dir_entries(), entries_before)
 
+    @mock.patch.dict(
+        os.environ,
+        {
+            "ENABLE_DATAGOUV_PUBLICATION": "true",
+            "DATA_GOUV_API_KEY": "DATA_GOUV_API_KEY",
+            "DATA_GOUV_BASE_URL": "https://data.gouv.fr",
+            "DATA_GOUV_DATASET_ID": "some-dataset-id",
+        },
+    )
+    @mock.patch(
+        "batid.services.data_gouv_publication.upload_to_s3",
+        side_effect=lambda path: f"https://s3.test/{os.path.basename(path)}",
+    )
+    @mock.patch("batid.services.data_gouv_publication.requests.put")
+    @mock.patch("batid.services.data_gouv_publication.requests.post")
+    @mock.patch("batid.services.data_gouv_publication.requests.get")
+    def test_replayed_department_updates_the_same_resource(
+        self, get_mock, post_mock, put_mock, upload_mock
+    ):
+        """
+        Input: publish_datagouv_dpt("75") run twice with the same task id and run id, on
+        a dataset without resource; a second Parisian building is created in between.
+        An eager run does not store its state: the second run stands for the
+        redelivery of a task killed before its success was stored.
+        Expected: both runs publish; the first creates the resource, the second updates
+        that same resource with the new archive, uploaded under the same file name.
+        """
+        resources = []
+
+        def create_resource(url, *, headers, json, timeout):
+            resources.append({**json, "id": "resource-75"})
+            return mock.Mock(status_code=201)
+
+        def update_resource(url, *, headers, json, timeout):
+            resource = next(r for r in resources if url.endswith(f"/{r['id']}/"))
+            resource.update(json)
+            return mock.Mock(status_code=200)
+
+        get_mock.side_effect = lambda url, *, timeout: mock.Mock(
+            status_code=200, json=lambda: {"resources": resources}
+        )
+        post_mock.side_effect = create_resource
+        put_mock.side_effect = update_resource
+
+        self.create_paris_building()
+        run_id = uuid.uuid4().hex
+        run_dir = run_directory(run_id)
+        self.addCleanup(shutil.rmtree, run_dir, ignore_errors=True)
+        archive_path = department_archive_path(run_dir=run_dir, dept="75")
+        task_id = str(uuid.uuid4())
+
+        def run_task():
+            result = publish_datagouv_dpt.apply(
+                args=["75"], kwargs={"run_id": run_id}, task_id=task_id
+            )
+            self.assertEqual(result.get(), "done")
+            return sha1sum(archive_path)
+
+        first_sha1 = run_task()
+        geom = get_geom_paris()
+        Building.objects.create(
+            rnb_id="BDG-RUN-75-2",
+            shape=geom,
+            point=geom.point_on_surface,
+            status="constructed",
+        )
+        second_sha1 = run_task()
+
+        self.assertNotEqual(first_sha1, second_sha1)
+        post_mock.assert_called_once()
+        put_mock.assert_called_once()
+        self.assertEqual(len(resources), 1)
+        self.assertEqual(resources[0]["title"], "Export Départemental 75")
+        self.assertEqual(resources[0]["url"], "https://s3.test/RNB_75.csv.zip")
+        self.assertEqual(
+            resources[0]["checksum"], {"type": "sha1", "value": second_sha1}
+        )
+        self.assertEqual(
+            upload_mock.call_args_list,
+            [mock.call(archive_path), mock.call(archive_path)],
+        )
+
     @mock.patch(
         "batid.services.data_gouv_publication.create_archive",
         side_effect=Exception("copy failed"),
@@ -1343,6 +1430,64 @@ class TestDataGouvPublishTasks(TestCase):
             details=[("Zones publiées", f"2 sur {total}")],
         )
 
+    @mock.patch("batid.tasks.dpts_list", return_value=["49", "50"])
+    @mock.patch("batid.tasks.notify_tech")
+    @mock.patch("batid.tasks.notify_tech_or_log")
+    @mock.patch("batid.tasks.publish", side_effect=fail_on_49)
+    def test_summary_counts_a_replayed_zone_once(
+        self, publish_mock, summary_mock, notify_tech_mock, dpts_list_mock
+    ):
+        """
+        Input: departments limited to 49 and 50, one run id: 49 fails, 50 is published
+        twice (replayed by RabbitMQ after its publication), then the national file.
+        Expected: one ALERT summary with "2 sur 3": the replay of 50 does not hide the
+        failure of 49.
+        """
+        run_id = uuid.uuid4().hex
+
+        with self.assertLogs("batid.tasks", level="ERROR"):
+            chain(
+                get_area_publish_task("49", run_id=run_id),
+                get_area_publish_task("50", run_id=run_id),
+                get_area_publish_task("50", run_id=run_id),
+                get_area_publish_task("nat", run_id=run_id),
+            ).apply()
+
+        summary_mock.assert_called_once_with(
+            level=TchapLevel.ALERT,
+            title="Publication data.gouv terminée",
+            details=[("Zones publiées", "2 sur 3")],
+        )
+
+    @mock.patch("batid.tasks.dpts_list", return_value=["49", "50"])
+    @mock.patch("batid.tasks.notify_tech")
+    @mock.patch("batid.tasks.notify_tech_or_log")
+    @mock.patch("batid.tasks.publish")
+    def test_summary_does_not_count_a_zone_whose_replay_failed(
+        self, publish_mock, summary_mock, notify_tech_mock, dpts_list_mock
+    ):
+        """
+        Input: departments limited to 49 and 50, one run id: 49 is published, then its
+        replay fails (any error, or a refused key); 50 and the national file are
+        published.
+        Expected: one ALERT summary with "2 sur 3" in both cases: the first success of
+        49 does not hide the failure of its replay.
+        """
+        for error in (Exception("boom"), DataGouvAccessDenied("HTTP 403")):
+            with self.subTest(error=error):
+                run_id = uuid.uuid4().hex
+                publish_mock.side_effect = [True, error, True, True]
+                summary_mock.reset_mock()
+
+                for area in ("49", "49", "50", "nat"):
+                    get_area_publish_task(area, run_id=run_id).apply(throw=False)
+
+                summary_mock.assert_called_once_with(
+                    level=TchapLevel.ALERT,
+                    title="Publication data.gouv terminée",
+                    details=[("Zones publiées", "2 sur 3")],
+                )
+
     @mock.patch("batid.tasks.notify_tech_or_log")
     @mock.patch("batid.tasks.publish", return_value=False)
     def test_disabled_publication_is_not_counted(self, publish_mock, summary_mock):
@@ -1381,11 +1526,11 @@ class TestDataGouvPublishTasks(TestCase):
         )
         summary_mock.assert_not_called()
 
-    @mock.patch("batid.tasks.cache.incr", side_effect=Exception("redis down"))
+    @mock.patch("batid.tasks.cache.set", side_effect=Exception("redis down"))
     @mock.patch("batid.tasks.notify_tech_or_log")
     @mock.patch("batid.tasks.publish", return_value=True)
     def test_count_failure_does_not_stop_the_run(
-        self, publish_mock, summary_mock, incr_mock
+        self, publish_mock, summary_mock, cache_set_mock
     ):
         """
         Input: the national file published under a run id, the cache raising on the

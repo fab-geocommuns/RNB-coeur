@@ -1,7 +1,7 @@
 # All times are UTC.
-# The weekend is reserved for the data.gouv publication (Saturday 03:00 to
-# Sunday ~14:00). Long imports start on a Monday at 00:00 to end before it:
-# BD Topo ~64 h, cadastre 8 h (measured in prod, November 2026).
+# The weekend is reserved for the data.gouv publication (Saturday 03:00 to ~11:00,
+# measured in prod, December 2026). Long imports start on a Monday at 00:00 to end
+# before it: BD Topo ~64 h, cadastre 8 h (measured in prod, November 2026).
 
 from celery.schedules import crontab
 

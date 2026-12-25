@@ -333,19 +333,23 @@ def backup_to_s3():
 DATAGOUV_RUN_CACHE_TIMEOUT = 3 * 24 * 3600
 
 
-def _datagouv_run_cache_key(run_id: str) -> str:
-    return f"datagouv_published:{run_id}"
+def _published_area_cache_key(*, run_id: str, area: str) -> str:
+    return f"datagouv_published:{run_id}:{area}"
 
 
-def _count_published_area(run_id: str) -> None:
-    """Count the published areas of a run in the shared cache: the run (~35 h) outlives
-    the Celery results. A lost count under-counts, so the summary alerts."""
+def _record_area_outcome(*, run_id: str, area: str, published: bool) -> None:
+    """In the shared cache, kept longer than the Celery results (24 h): the national
+    file of a run can be relaunched days later with --run-id. One key per area, holding
+    its last attempt: a replayed area counts once, and no longer counts if its replay
+    fails. A lost success makes the summary alert."""
     try:
-        key = _datagouv_run_cache_key(run_id)
-        cache.add(key, 0, timeout=DATAGOUV_RUN_CACHE_TIMEOUT)
-        cache.incr(key)
+        cache.set(
+            _published_area_cache_key(run_id=run_id, area=area),
+            published,
+            timeout=DATAGOUV_RUN_CACHE_TIMEOUT,
+        )
     except Exception:
-        logger.exception("data.gouv.fr published areas count failed")
+        logger.exception("data.gouv.fr area outcome not recorded")
 
 
 def publish_area_or_report(*, area: str, run_id: str | None = None) -> str:
@@ -356,8 +360,10 @@ def publish_area_or_report(*, area: str, run_id: str | None = None) -> str:
     alerts once. Other failures go to Sentry (logger.exception) and to the tech
     Tchap room.
     """
+    published = False
     try:
         published = publish(area=area, run_id=run_id)
+        return "done"
     except DataGouvAccessDenied:
         raise
     except Exception as e:
@@ -373,12 +379,12 @@ def publish_area_or_report(*, area: str, run_id: str | None = None) -> str:
             # Tchap down must not stop the chain either; Sentry already has the publication error.
             logger.exception("Tchap notification failed")
         return "failed"
-    if run_id and published:
-        _count_published_area(run_id)
-    return "done"
+    finally:
+        if run_id:
+            _record_area_outcome(run_id=run_id, area=area, published=published)
 
 
-@shared_task
+@shared_task(base=ReplayableTask)
 def publish_datagouv_national(*, run_id: str | None = None):
     result = publish_area_or_report(area="nat", run_id=run_id)
     if run_id:
@@ -387,9 +393,15 @@ def publish_datagouv_national(*, run_id: str | None = None):
 
 
 def _notify_datagouv_summary(run_id: str) -> None:
-    total = len(dpts_list()) + 1
+    areas = dpts_list() + ["nat"]
+    total = len(areas)
+    published: int | str
     try:
-        published = cache.get(_datagouv_run_cache_key(run_id), 0)
+        published = sum(
+            cache.get_many(
+                [_published_area_cache_key(run_id=run_id, area=area) for area in areas]
+            ).values()
+        )
     except Exception:
         # The national file is already published: a cache outage must not fail its task
         logger.exception("data.gouv.fr published areas count unreadable")
@@ -401,7 +413,7 @@ def _notify_datagouv_summary(run_id: str) -> None:
     )
 
 
-@shared_task
+@shared_task(base=ReplayableTask)
 def publish_datagouv_dpt(dept: str, *, run_id: str | None = None):
     return publish_area_or_report(area=dept, run_id=run_id)
 
