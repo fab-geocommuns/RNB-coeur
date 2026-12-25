@@ -333,17 +333,19 @@ def backup_to_s3():
 DATAGOUV_RUN_CACHE_TIMEOUT = 3 * 24 * 3600
 
 
-def _datagouv_run_cache_key(run_id: str) -> str:
-    return f"datagouv_published:{run_id}"
+def _published_area_cache_key(*, run_id: str, area: str) -> str:
+    return f"datagouv_published:{run_id}:{area}"
 
 
-def _count_published_area(run_id: str) -> None:
-    """Count the published areas of a run in the shared cache: the run (~35 h) outlives
-    the Celery results. A lost count under-counts, so the summary alerts."""
+def _count_published_area(*, run_id: str, area: str) -> None:
+    """In the shared cache: a run (~35 h) outlives the Celery results. One key per area:
+    a replayed area counts once. A lost count makes the summary alert."""
     try:
-        key = _datagouv_run_cache_key(run_id)
-        cache.add(key, 0, timeout=DATAGOUV_RUN_CACHE_TIMEOUT)
-        cache.incr(key)
+        cache.set(
+            _published_area_cache_key(run_id=run_id, area=area),
+            True,
+            timeout=DATAGOUV_RUN_CACHE_TIMEOUT,
+        )
     except Exception:
         logger.exception("data.gouv.fr published areas count failed")
 
@@ -374,7 +376,7 @@ def publish_area_or_report(*, area: str, run_id: str | None = None) -> str:
             logger.exception("Tchap notification failed")
         return "failed"
     if run_id and published:
-        _count_published_area(run_id)
+        _count_published_area(run_id=run_id, area=area)
     return "done"
 
 
@@ -387,9 +389,15 @@ def publish_datagouv_national(*, run_id: str | None = None):
 
 
 def _notify_datagouv_summary(run_id: str) -> None:
-    total = len(dpts_list()) + 1
+    areas = dpts_list() + ["nat"]
+    total = len(areas)
+    published: int | str
     try:
-        published = cache.get(_datagouv_run_cache_key(run_id), 0)
+        published = len(
+            cache.get_many(
+                [_published_area_cache_key(run_id=run_id, area=area) for area in areas]
+            )
+        )
     except Exception:
         # The national file is already published: a cache outage must not fail its task
         logger.exception("data.gouv.fr published areas count unreadable")

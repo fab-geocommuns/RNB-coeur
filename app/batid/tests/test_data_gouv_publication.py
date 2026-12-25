@@ -1343,6 +1343,35 @@ class TestDataGouvPublishTasks(TestCase):
             details=[("Zones publiées", f"2 sur {total}")],
         )
 
+    @mock.patch("batid.tasks.dpts_list", return_value=["49", "50"])
+    @mock.patch("batid.tasks.notify_tech")
+    @mock.patch("batid.tasks.notify_tech_or_log")
+    @mock.patch("batid.tasks.publish", side_effect=fail_on_49)
+    def test_summary_counts_a_replayed_zone_once(
+        self, publish_mock, summary_mock, notify_tech_mock, dpts_list_mock
+    ):
+        """
+        Input: departments limited to 49 and 50, one run id: 49 fails, 50 is published
+        twice (replayed by RabbitMQ after its publication), then the national file.
+        Expected: one ALERT summary with "2 sur 3": the replay of 50 does not hide the
+        failure of 49.
+        """
+        run_id = uuid.uuid4().hex
+
+        with self.assertLogs("batid.tasks", level="ERROR"):
+            chain(
+                get_area_publish_task("49", run_id=run_id),
+                get_area_publish_task("50", run_id=run_id),
+                get_area_publish_task("50", run_id=run_id),
+                get_area_publish_task("nat", run_id=run_id),
+            ).apply()
+
+        summary_mock.assert_called_once_with(
+            level=TchapLevel.ALERT,
+            title="Publication data.gouv terminée",
+            details=[("Zones publiées", "2 sur 3")],
+        )
+
     @mock.patch("batid.tasks.notify_tech_or_log")
     @mock.patch("batid.tasks.publish", return_value=False)
     def test_disabled_publication_is_not_counted(self, publish_mock, summary_mock):
@@ -1381,11 +1410,11 @@ class TestDataGouvPublishTasks(TestCase):
         )
         summary_mock.assert_not_called()
 
-    @mock.patch("batid.tasks.cache.incr", side_effect=Exception("redis down"))
+    @mock.patch("batid.tasks.cache.set", side_effect=Exception("redis down"))
     @mock.patch("batid.tasks.notify_tech_or_log")
     @mock.patch("batid.tasks.publish", return_value=True)
     def test_count_failure_does_not_stop_the_run(
-        self, publish_mock, summary_mock, incr_mock
+        self, publish_mock, summary_mock, cache_set_mock
     ):
         """
         Input: the national file published under a run id, the cache raising on the
