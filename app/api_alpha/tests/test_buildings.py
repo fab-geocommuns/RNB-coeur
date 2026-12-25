@@ -3,6 +3,7 @@ from unittest import mock
 
 import requests
 from batid.models import Address, Building
+from batid.services.geocoders import BanGeocoder
 from batid.tests.factories.users import ContributorUserFactory
 from django.contrib.gis.geos import GEOSGeometry
 from django.db import connection
@@ -587,13 +588,20 @@ class BuildingAddressViewTest(APITestCase):
         """
         Input: a q starting with a dash, then one of 2 characters, the BAN answering
         400 to both.
-        Expected: 400, with the same message under "q", giving the rule to follow.
+        Expected: 400, with the same message under "q", giving the rule to follow. The
+        BAN is asked once, for the text received.
         """
         get_mock.return_value.status_code = 400
 
         for q in ("- PLACE SAINT EXUPERY, 51120 SEZANNE", "ab"):
             with self.subTest(q=q):
+                get_mock.reset_mock()
                 r = self.client.get(self.URL, {"q": q})
+                get_mock.assert_called_once_with(
+                    BanGeocoder.GEOCODE_URL,
+                    params={"q": q},
+                    timeout=BanGeocoder.GEOCODE_TIMEOUT,
+                )
                 self.assertEqual(r.status_code, 400)
                 self.assertEqual(
                     r.json(),
