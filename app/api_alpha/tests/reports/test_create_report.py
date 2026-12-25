@@ -1,9 +1,9 @@
 import json
 
 from batid.models import Building, Report
+from batid.tests.factories.users import create_api_key_for
 from django.contrib.auth.models import User
 from django.contrib.gis.geos import Point
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 
@@ -52,8 +52,9 @@ class CreateReportTest(APITestCase):
         self.assertEqual(report.tags.first().name, "Signalement utilisateur")
 
     def test_create_report_authenticated_user(self):
-        token = Token.objects.create(user=self.user)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+        self.client.credentials(
+            HTTP_AUTHORIZATION="Token " + create_api_key_for(self.user)
+        )
 
         data = {
             "rnb_id": "TEST00000001",

@@ -1405,6 +1405,22 @@ qrcode = ["qrcode"]
 segno = ["segno"]
 
 [[package]]
+name = "django-rest-knox"
+version = "6.0.0"
+description = "Authentication for django rest framework"
+optional = false
+python-versions = ">=3.11"
+groups = ["main"]
+files = [
+    {file = "django_rest_knox-6.0.0-py3-none-any.whl", hash = "sha256:f12014a04d4243da33c82e66de4c4015ff428bc65ef9072a96f6e56a1595615d"},
+    {file = "django_rest_knox-6.0.0.tar.gz", hash = "sha256:f1d7f389752b44037553bf42f748f626a2413ad7e3c02c0891c773c0be230fcd"},
+]
+
+[package.dependencies]
+django = ">=5.2"
+djangorestframework = ">=3.16"
+
+[[package]]
 name = "django-revproxy"
 version = "0.13.0"
 description = "Yet another Django reverse proxy application"
@@ -5935,4 +5951,4 @@ test = ["pytest", "pytest-cov"]
 [metadata]
 lock-version = "2.1"
 python-versions = "3.14.11"
-content-hash = "9244f349c8da0274910f83a1c57a6caac46739d048b58e3b1a179dbe9c76aac0"
+content-hash = "18b99eda6f2b12739a6b173ac5f98509affb014b1808c47a054ac5512474902d"
