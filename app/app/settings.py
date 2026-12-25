@@ -407,6 +407,7 @@ LOGGING = {
     "disable_existing_loggers": False,
     "formatters": {
         "gunicorn_style": {
+            "class": "app.redaction.RedactingFormatter",
             "format": "[%(asctime)s] [%(process)d] [%(levelname)s] %(message)s",
             "datefmt": "%Y-%m-%d %H:%M:%S %z",
         },
