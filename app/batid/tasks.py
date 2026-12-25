@@ -338,9 +338,10 @@ def _published_area_cache_key(*, run_id: str, area: str) -> str:
 
 
 def _record_area_outcome(*, run_id: str, area: str, published: bool) -> None:
-    """In the shared cache: a run (~35 h) outlives the Celery results. One key per area,
-    holding its last attempt: a replayed area counts once, and no longer counts if its
-    replay fails. A lost success makes the summary alert."""
+    """In the shared cache, kept longer than the Celery results (24 h): the national
+    file of a run can be relaunched days later with --run-id. One key per area, holding
+    its last attempt: a replayed area counts once, and no longer counts if its replay
+    fails. A lost success makes the summary alert."""
     try:
         cache.set(
             _published_area_cache_key(run_id=run_id, area=area),
