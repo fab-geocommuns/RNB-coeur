@@ -11,10 +11,8 @@ EMAIL = re.compile(r"[\w.+%'-]{1,64}(?:@|%40)[\w-]+(?:\.[\w-]+)+")
 PRIVATE_PATH = re.compile(
     r"((?:auth/(?:users|activate|change_password)|webhook/scaleway)/)(?!me/)[^\s?#\"'{]+"
 )
-# A username may hold a quote, but not start with one.
-USERNAME_PATH = re.compile(
-    r"((?:alpha/user|editions/ranking)/)[^\s/?#\"'{][^\s/?#\"{]*"
-)
+# A username may hold single quotes.
+USERNAME_PATH = re.compile(r"((?:alpha/user|editions/ranking)/)[^\s/?#\"{]+")
 PRIVATE_QUERY_PARAM = re.compile(r"([?&](?:code|state|token)=)[^\s&#\"']+")
 
 

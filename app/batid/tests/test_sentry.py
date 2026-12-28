@@ -182,11 +182,11 @@ class SentryPrivacyTest(TestCase):
 
     def test_username_in_the_url(self):
         """
-        Input: a request for the trophies of o'canary. ProConnect accounts take
-        their username from the e-mail, which may hold a quote.
+        Input: a request for the trophies of 'o'canary. ProConnect accounts take
+        their username from the e-mail, which may hold quotes.
         Expected: one transaction, without the username.
         """
-        self._call(RequestFactory().get("/api/alpha/user/o'canary/trophies/"))
+        self._call(RequestFactory().get("/api/alpha/user/'o'canary/trophies/"))
 
         self._assert_not_sent("canary")
         self.assertEqual(len(self.transport.payloads("transaction")), 1)
