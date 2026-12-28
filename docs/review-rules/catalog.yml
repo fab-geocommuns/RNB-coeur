@@ -1,7 +1,7 @@
 last_run:
-  at: '2026-12-21T06:10:00Z'
+  at: '2026-12-28T06:10:00Z'
   mode: live
-  collected_until: '2026-12-19T19:05:20Z'
+  collected_until: '2026-12-25T22:06:20Z'
   errors: []
 families:
 - id: api-doc-contract-mismatch
@@ -2933,3 +2933,5 @@ processed:
   reason: règle métier sur la clé d'interopérabilité BAL/BAN
 - comment_id: 4962720044
   reason: bug propre à l'import BAL (clé avec plusieurs BAN ID)
+- comment_id: 5024443717
+  reason: bug métier de l'import BAN (doublon d'adresse sur changement de clé)
