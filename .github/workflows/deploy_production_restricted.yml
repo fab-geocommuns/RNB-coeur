@@ -12,8 +12,11 @@ jobs:
         name: Deployment on production & sandbox servers with restricted access
         runs-on: ubuntu-latest
         environment: production
+        outputs:
+            production: ${{ steps.production.outcome }}
         steps:
             - name: SSH to production server and trigger deploy for branch main
+              id: production
               uses: appleboy/ssh-action@v1.0.0
               with:
                   host: ${{ secrets.SSH_HOST }}
@@ -31,3 +34,31 @@ jobs:
                   port: ${{ secrets.SSH_PORT }}
                   command_timeout: 30m
                   script: main
+
+    annonce:
+        name: Announce the delivery on Tchap
+        needs: deployment
+        # Production may be live even when the sandbox deploy failed.
+        if: ${{ !cancelled() && needs.deployment.outputs.production == 'success' }}
+        # A failed announcement must not mark the delivery as failed.
+        continue-on-error: true
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        permissions:
+            contents: read
+            pull-requests: read
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  sparse-checkout: .github/annonce
+                  persist-credentials: false
+            - run: python3 .github/annonce/annonce.py "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+              env:
+                  GITHUB_TOKEN: ${{ github.token }}
+                  LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+                  LLM_MODEL: ${{ vars.LLM_MODEL }}
+                  LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+                  TCHAP_HOMESERVER_URL: ${{ vars.TCHAP_HOMESERVER_URL }}
+                  TCHAP_ACCESS_TOKEN: ${{ secrets.TCHAP_ACCESS_TOKEN }}
+                  TCHAP_ANNONCES_ROOM_ID: ${{ secrets.TCHAP_ANNONCES_ROOM_ID }}
+                  TCHAP_TECH_ROOM_ID: ${{ secrets.TCHAP_TECH_ROOM_ID }}
