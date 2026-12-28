@@ -111,6 +111,24 @@ class SessionTest(APITestCase):
         self.assertEqual(self.get(STATUS_URL, self.api_key).status_code, 200)
         self.assert_session(exchange.json()["token"])
 
+    def test_login_code_is_refused_after_a_password_change(self):
+        """
+        Input: a one-time login code issued, then the password changed, then the code
+        exchanged.
+        Expected: 400 invalid_code, and no session is opened.
+        """
+        code = issue_login_code(self.user)
+        self.user.set_password("Another-Passw0rd-7!")
+        self.user.save()
+
+        response = self.client.post(
+            "/api/alpha/auth/pro_connect/exchange/", {"code": code}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["error"], "invalid_code")
+        self.assertFalse(AuthToken.objects.filter(user=self.user).exists())
+
     def test_logout_closes_only_its_session(self):
         """
         Input: two logins, then a logout with the first session.

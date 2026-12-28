@@ -278,7 +278,9 @@ class MFAEnrollmentTest(APITestCase):
             ]
 
         cache_set.assert_any_call(
-            f"pro_connect_login_code:{code}", self.user.pk, timeout=600
+            f"site_login_code:{code}",
+            (self.user.pk, self.user.get_session_auth_hash()),
+            timeout=600,
         )
 
     def status_code(self, credential: str) -> int:

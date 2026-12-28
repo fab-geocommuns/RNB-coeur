@@ -18,6 +18,7 @@ from django.core import signing
 from django.core.cache import cache
 from django.db import transaction
 from django.http import HttpResponseRedirect
+from django.utils.crypto import constant_time_compare
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -195,7 +196,7 @@ def fetch_userinfo(access_token):
 # One-time login codes
 # ---------------------------------------------------------------------------
 
-LOGIN_CODE_CACHE_PREFIX = "pro_connect_login_code:"
+LOGIN_CODE_CACHE_PREFIX = "site_login_code:"
 LOGIN_CODE_TTL_SECONDS = 60
 LOGIN_CODE_MAX_LENGTH = 64
 # Matches Pro Connect's own interaction lifetime and its 1 h email code, so a
@@ -208,23 +209,37 @@ ACR_NOT_SATISFIED_DESCRIPTION = "requested ACRs could not be satisfied"
 
 
 def issue_login_code(user: User, *, ttl_seconds: int = LOGIN_CODE_TTL_SECONDS) -> str:
-    """Store a short-lived one-time code mapped to the user id and return it."""
+    """Store a short-lived one-time code for the user and return it.
+
+    The code is tied to the current password: changing the password must also refuse
+    the codes not exchanged yet, as it closes the open sessions.
+    """
     code = secrets.token_urlsafe(32)
-    cache.set(LOGIN_CODE_CACHE_PREFIX + code, user.pk, timeout=ttl_seconds)
+    cache.set(
+        LOGIN_CODE_CACHE_PREFIX + code,
+        (user.pk, user.get_session_auth_hash()),
+        timeout=ttl_seconds,
+    )
     return code
 
 
-def consume_login_code(code: str) -> int | None:
-    """Return the user id of a live code and invalidate it, or None.
+def consume_login_code(code: str) -> User | None:
+    """Return the active user of a live code and invalidate it, or None.
 
-    Concurrent calls with the same code may all read the id, but cache.delete()
+    Concurrent calls with the same code may all read the entry, but cache.delete()
     returns True for exactly one of them (Redis DEL is atomic), so only one wins.
     """
     key = LOGIN_CODE_CACHE_PREFIX + code
-    user_id = cache.get(key)
-    if user_id is None or not cache.delete(key):
+    entry = cache.get(key)
+    if entry is None or not cache.delete(key):
         return None
-    return user_id
+    user_id, password_hash = entry
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    if user is None or not constant_time_compare(
+        user.get_session_auth_hash(), password_hash
+    ):
+        return None
+    return user
 
 
 # ---------------------------------------------------------------------------
@@ -470,12 +485,7 @@ class ExchangeView(APIView):
                 {"error": "missing_code"}, status=status.HTTP_400_BAD_REQUEST
             )
 
-        user_id = (
-            consume_login_code(code) if len(code) <= LOGIN_CODE_MAX_LENGTH else None
-        )
-        user = (
-            User.objects.filter(pk=user_id, is_active=True).first() if user_id else None
-        )
+        user = consume_login_code(code) if len(code) <= LOGIN_CODE_MAX_LENGTH else None
         if user is None:
             return Response(
                 {"error": "invalid_code"}, status=status.HTTP_400_BAD_REQUEST
