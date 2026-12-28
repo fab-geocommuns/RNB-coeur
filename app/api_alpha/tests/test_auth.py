@@ -1,14 +1,18 @@
 import base64
 import json
+import logging
 from unittest import mock
 
+import requests
 from api_alpha.utils.sandbox_client import SandboxClientError
 from batid.services.user import _b64_to_int, _int_to_b64, get_user_id_b64
 from batid.tests.factories.users import ContributorUserFactory, UserFactory
+from batid.tests.helpers import capture_console
 from batid.utils.constants import ADS_GROUP_NAME
 from django.contrib.auth.models import Group, User
 from django.contrib.auth.tokens import default_token_generator
 from django.core.cache import cache
+from django.db import IntegrityError, transaction
 from django.test import override_settings
 from nanoid import generate
 from rest_framework.authtoken.models import Token
@@ -602,3 +606,119 @@ class UnmirroredSandboxAccountTest(APITestCase):
 
         self.assertEqual(response.data["sandbox_token"], "sandbox_token")
         mock_capture.assert_not_called()
+
+
+class ContainerLogsTest(APITestCase):
+    """What the console handler writes: neither the e-mail nor its base64 form."""
+
+    def setUp(self):
+        self.user = ContributorUserFactory(
+            username="logged", email="logged@example.test"
+        )
+        self.token = Token.objects.get(user=self.user)
+        self.email_b64 = base64.b64encode(self.user.email.encode()).decode()
+        self.console = capture_console(self)
+
+    def _logs_without_email(self) -> str:
+        logs = self.console.getvalue()
+        self.assertNotIn(self.user.email, logs)
+        self.assertNotIn(self.email_b64.rstrip("="), logs)
+        return logs
+
+    def _get_my_tokens(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.token.key}")
+        return self.client.get("/api/alpha/auth/users/me/tokens")
+
+    @override_settings(HAS_SANDBOX=True, SANDBOX_URL="https://sandbox.example.test")
+    def test_sandbox_errors(self):
+        """
+        Input: a user asks for their tokens, the sandbox answers 500, then 404.
+        Expected: 200 both times, both log messages name the user by id.
+        """
+        for status in (500, 404):
+            answer = requests.Response()
+            answer.status_code = status
+            with mock.patch(
+                "api_alpha.utils.sandbox_client.requests.request", return_value=answer
+            ):
+                self.assertEqual(self._get_my_tokens().status_code, 200)
+
+        logs = self._logs_without_email()
+        self.assertIn(
+            f"Failed to fetch the sandbox token of user {self.user.pk}\n", logs
+        )
+        self.assertIn(f"User {self.user.pk} has no sandbox account", logs)
+
+    @override_settings(HAS_SANDBOX=True, SANDBOX_URL="http://127.0.0.1:9")
+    def test_sandbox_unreachable(self):
+        """
+        Input: a user asks for their tokens, nothing listens at the sandbox's
+        address.
+        Expected: 500, and a traceback where the sandbox URL is masked.
+        """
+        self.client.raise_request_exception = False
+
+        self.assertEqual(self._get_my_tokens().status_code, 500)
+
+        logs = self._logs_without_email()
+        self.assertIn("ConnectionError", logs)
+        self.assertIn("auth/users/[Filtered]", logs)
+
+    def test_calls_received_by_the_sandbox(self):
+        """
+        Input: the token of an account is requested outside the sandbox, then on
+        it, then once the account is deleted.
+        Expected: 404, 200, 404. The e-mail is masked in the request lines and
+        in Django's "Not Found" lines.
+        """
+        url = f"/api/alpha/auth/users/{self.email_b64}/token"
+
+        self.assertEqual(self.client.get(url).status_code, 404)
+        with self.settings(ENVIRONMENT="sandbox", SANDBOX_SECRET_TOKEN="right_token"):
+            self.client.credentials(HTTP_AUTHORIZATION="Bearer right_token")
+            self.assertEqual(self.client.get(url).status_code, 200)
+            User.objects.filter(pk=self.user.pk).delete()
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+        logs = self._logs_without_email()
+        self.assertEqual(logs.count("GET /api/alpha/auth/users/[Filtered]"), 3)
+        self.assertEqual(logs.count("Not Found: /api/alpha/auth/users/[Filtered]"), 2)
+
+    def test_duplicate_email(self):
+        """
+        Input: a second account with the same e-mail, the Postgres error being
+        logged.
+        Expected: the constraint is named, the e-mail Postgres quotes is masked.
+        """
+        try:
+            with transaction.atomic():
+                User.objects.create_user("other", self.user.email, "x")
+        except IntegrityError:
+            logging.getLogger("rnb.test").exception("insert failed")
+
+        self.assertIn("unique_user_email", self._logs_without_email())
+
+    def test_pro_connect_callback(self):
+        """
+        Input: the return from ProConnect, with a code and an invalid state.
+        Expected: both values are masked, the rest of the URL is readable.
+        """
+        self.client.get(
+            "/api/alpha/auth/pro_connect/callback/?code=canarycode&state=canarystate&page=2"
+        )
+
+        self.assertIn(
+            "/callback/?code=[Filtered]&state=[Filtered]&page=2\n",
+            self.console.getvalue(),
+        )
+
+    def test_other_lines_are_unchanged(self):
+        """
+        Input: a request whose URL holds no personal data.
+        Expected: its path and query string are logged as sent.
+        """
+        self.client.get("/api/alpha/auth/users/me/tokens?page=2")
+
+        self.assertIn(
+            "GET /api/alpha/auth/users/me/tokens?page=2\n", self.console.getvalue()
+        )
