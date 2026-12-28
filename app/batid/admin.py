@@ -1,6 +1,8 @@
+from batid.forms import UserPasswordChangeForm
 from batid.models import (
     ADS,
     Address,
+    ApiKey,
     BuildingImport,
     Contribution,
     DiffusionDatabase,
@@ -9,6 +11,7 @@ from batid.models import (
     UserProfile,
 )
 from batid.services import mfa
+from batid.services.api_keys import ApiKeyOrigin, create_api_key
 from batid.services.organization import lock_organization_memberships
 from batid.services.tchap import TchapLevel, notify_tech_or_log
 from batid.views import (
@@ -313,10 +316,49 @@ class UserProfileAdmin(admin.ModelAdmin):
 admin.site.register(UserProfile, UserProfileAdmin)
 
 
+class ApiKeyAdmin(admin.ModelAdmin):
+    """Keys are created here with a new value, shown once; the digest is never shown
+    and only the name can be changed."""
+
+    list_display = ("user", "name", "created_at", "last_used_at")
+    search_fields = ("user__username", "user__email")
+    autocomplete_fields = ("user",)
+
+    def get_fields(self, request, obj=None):
+        if obj is None:
+            return ("user", "name")
+        return ("user", "name", "created_at", "last_used_at")
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj is None:
+            return ()
+        return ("user", "created_at", "last_used_at")
+
+    def save_model(self, request, obj, form, change):
+        if change:
+            # Name only: a full save would write back a stale last use, and insert
+            # again a key its owner deleted meanwhile.
+            obj.save(update_fields=["name"])
+            return
+        api_key, key = create_api_key(
+            user=obj.user, name=obj.name, origin=ApiKeyOrigin.RNB_TEAM
+        )
+        # The admin then logs and links the object it was given
+        obj.pk = api_key.pk
+        messages.success(
+            request,
+            f"Clé d'API créée pour {obj.user} : {key} . Copiez-la maintenant : elle ne sera plus affichée.",
+        )
+
+
+admin.site.register(ApiKey, ApiKeyAdmin)
+
+
 class CustomUserAdmin(MembershipLockMixin, BaseUserAdmin):
     inlines = (UserProfileInline,)
     list_display = [*BaseUserAdmin.list_display, "get_organization_name"]  # type: ignore[misc]
     actions = ["reset_mfa"]
+    change_password_form = UserPasswordChangeForm
 
     @admin.display(description="Organisation", ordering="profile__organization__name")
     def get_organization_name(self, obj):

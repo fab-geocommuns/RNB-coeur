@@ -201,7 +201,7 @@ def _get_servers() -> list[dict]:
         servers.append(
             {
                 "url": SANDBOX_PUBLIC_URL,
-                "description": "Bac à sable, pour tester l'API sans modifier le RNB. Les écritures y demandent la clé bac à sable, affichée sur la page Mes clés d'API du site du RNB.",
+                "description": "Bac à sable, pour tester l'API sans modifier le RNB. Les écritures y demandent une clé d'API du bac à sable, créée sur la page « Mes clés d'API » du site du RNB.",
             }
         )
     return servers
@@ -237,7 +237,7 @@ def _get_components() -> dict:
                 "in": "header",
                 "name": "Authorization",
                 "x-gitbook-prefix": "Token",
-                "description": "Token d'authentification, envoyé sous la forme `Token <votre token>`. Il est nécessaire pour modifier le RNB.",
+                "description": "Clé d'API créée dans « Mes clés d'API » sur le site du RNB, ou identifiant de session renvoyé par `/login/`, envoyé sous la forme `Token <votre clé>`. Il est nécessaire pour modifier le RNB.",
             }
         },
         "schemas": {

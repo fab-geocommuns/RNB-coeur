@@ -3,10 +3,9 @@ import uuid
 from unittest import mock
 
 from batid.models import Address, Building, Contribution, SummerChallenge, Trophy
-from batid.tests.factories.users import ContributorUserFactory
+from batid.tests.factories.users import ContributorUserFactory, create_api_key_for
 from batid.tests.helpers import addresses_cle_interop
 from django.test import override_settings
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 
@@ -15,8 +14,9 @@ class BuildingPostTest(APITestCase):
         self.user = ContributorUserFactory(
             first_name="Robert", last_name="Dylan", username="bob"
         )
-        token = Token.objects.get(user=self.user)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+        self.client.credentials(
+            HTTP_AUTHORIZATION="Token " + create_api_key_for(self.user)
+        )
 
         self.adr1 = Address.objects.create(cle_interop="cle_interop_1")
         self.adr2 = Address.objects.create(cle_interop="cle_interop_2")
@@ -274,8 +274,9 @@ class BuildingPostIsValidTest(APITestCase):
         self.user = ContributorUserFactory(
             first_name="Robert", last_name="Dylan", username="bob"
         )
-        token = Token.objects.get(user=self.user)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+        self.client.credentials(
+            HTTP_AUTHORIZATION="Token " + create_api_key_for(self.user)
+        )
 
         self.data = {
             "status": "constructed",

@@ -7,7 +7,6 @@ from django.contrib.auth.tokens import default_token_generator
 from django.test import override_settings
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 
@@ -66,7 +65,6 @@ class ProConnectOrgLinkTest(APITestCase):
         """
         user = User.objects.create(username="marie", email=FAKE_USERINFO["email"])
         UserProfile.objects.create(user=user)
-        Token.objects.create(user=user)
         ProConnectIdentity.objects.create(
             user=user,
             sub=FAKE_USERINFO["sub"],
@@ -91,7 +89,6 @@ class ProConnectOrgLinkTest(APITestCase):
             is_active=False,
         )
         UserProfile.objects.create(user=user)
-        Token.objects.create(user=user)
         ProConnectIdentity.objects.create(
             user=user,
             sub=FAKE_USERINFO["sub"],
