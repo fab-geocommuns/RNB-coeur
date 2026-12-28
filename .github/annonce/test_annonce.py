@@ -49,6 +49,7 @@ class FakeApis:
         self.pulls = list(pulls)
         self.answers = list(answers)
         self.announced = list(announced)
+        self.llm_reply = None
         self.llm_payloads = []
         self.sent = []
 
@@ -62,7 +63,9 @@ class FakeApis:
             answer = self.answers.pop(0)
             if isinstance(answer, Exception):
                 raise answer
-            return self.reply({"choices": [{"message": {"content": answer}}]})
+            return self.reply(
+                self.llm_reply or {"choices": [{"message": {"content": answer}}]}
+            )
         if "/messages?" in url:
             contents = [{annonce.PULL_REQUEST_FIELD: ref} for ref in self.announced]
             return self.reply({"chunk": [{"content": c} for c in [{}, *contents]]})
@@ -231,6 +234,34 @@ class AnnouncementTest(unittest.TestCase):
         for text in (logs, json.dumps(message)):
             self.assertNotIn("secret", text)
             self.assertNotIn("!annonces", text)
+
+    def test_unexpected_failure(self):
+        """LLM answer without choices, LLM address without https://: tech room told, type only."""
+        cases = {
+            "KeyError": {},
+            "ValueError": {"LLM_BASE_URL": "llm.test/v1"},
+        }
+        for error_type, settings in cases.items():
+            with self.subTest(error_type), patch.dict(os.environ, settings):
+                apis = FakeApis(pulls=[pull()], answers=[VALID_ANSWER])
+                apis.llm_reply = {"error": "overloaded"}
+
+                self.run_main(apis)
+
+                [(url, message)] = apis.sent
+                self.assertIn("/rooms/%21tech%3Atchap.test/", url)
+                self.assertIn(f"erreur inattendue ({error_type})", message["body"])
+
+    def test_unexpected_failure_hides_the_room_id(self):
+        """Tchap address without https://: the logs show the error type, no room id."""
+        os.environ["TCHAP_HOMESERVER_URL"] = "tchap.test"
+        apis = FakeApis(pulls=[pull()])
+
+        logs = self.run_main(apis)
+
+        self.assertIn("L'équipe tech n'a pas été prévenue", logs)
+        self.assertNotIn("annonces%3Atchap", logs)
+        self.assertNotIn("tech%3Atchap", logs)
 
     def test_missing_setting(self):
         """Empty LLM_API_KEY, as GitHub gives for a missing secret: the setting is named."""

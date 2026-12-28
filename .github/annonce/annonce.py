@@ -73,10 +73,18 @@ def main() -> None:
 
     try:
         print(announce(repository=args.repository, sha=args.sha, dry_run=args.dry_run))
-    except AnnouncementError as error:
+    except Exception as error:
+        reason = public_reason(error)
         if not args.dry_run:
-            notify_failure(repository=args.repository, sha=args.sha, reason=str(error))
-        sys.exit(f"Annonce non envoyée : {error}")
+            notify_failure(repository=args.repository, sha=args.sha, reason=reason)
+        sys.exit(f"Annonce non envoyée : {reason}")
+
+
+def public_reason(error: Exception) -> str:
+    """Say what failed; an unexpected error is not quoted, its text can hold a room id."""
+    if isinstance(error, AnnouncementError):
+        return str(error)
+    return f"erreur inattendue ({type(error).__name__})"
 
 
 def announce(*, repository: str, sha: str, dry_run: bool = False) -> str:
@@ -210,8 +218,11 @@ def notify_failure(*, repository: str, sha: str, reason: str) -> None:
                 f"<br>Raison : {escape(reason)}",
             },
         )
-    except AnnouncementError as error:
-        print(f"L'équipe tech n'a pas été prévenue : {error}", file=sys.stderr)
+    except Exception as error:
+        print(
+            f"L'équipe tech n'a pas été prévenue : {public_reason(error)}",
+            file=sys.stderr,
+        )
 
 
 def send_to_tchap(
