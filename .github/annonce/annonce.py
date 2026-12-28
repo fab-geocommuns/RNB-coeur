@@ -207,7 +207,7 @@ def find_problem(answer: str) -> str | None:
 def notify_failure(*, repository: str, sha: str, reason: str) -> None:
     """Tell the tech team, otherwise an expired key would silence the announcements."""
     link = f"https://github.com/{repository}/commit/{sha}"
-    title = "🟠 Annonce de livraison non envoyée"
+    title = "🟠 RNB · Annonce de livraison non envoyée"
     try:
         send_to_tchap(
             room_id=setting("TCHAP_TECH_ROOM_ID"),

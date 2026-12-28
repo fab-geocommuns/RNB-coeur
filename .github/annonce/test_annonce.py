@@ -204,7 +204,7 @@ class AnnouncementTest(unittest.TestCase):
         )
 
     def test_two_wrong_answers(self):
-        """Empty then unlabelled answer: no announcement, failure with a link in the tech room."""
+        """Empty then unlabelled answer: no announcement, failure titled RNB with a link in the tech room."""
         apis = FakeApis(pulls=[pull()], answers=[None, "La carte est réparée."])
 
         self.run_main(apis)
@@ -212,6 +212,9 @@ class AnnouncementTest(unittest.TestCase):
         [(url, message)] = apis.sent
         self.assertIn("/rooms/%21tech%3Atchap.test/", url)
         self.assertIn(f"https://github.com/{REPOSITORY}/commit/{SHA}", message["body"])
+        title = "🟠 RNB · Annonce de livraison non envoyée"
+        self.assertTrue(message["body"].startswith(f"{title}\n"))
+        self.assertTrue(message["formatted_body"].startswith(f"<b>{title}</b>"))
 
     def test_llm_overloaded_then_available(self):
         """429, timeout, then an answer: the announcement is sent."""
