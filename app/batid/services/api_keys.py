@@ -146,9 +146,7 @@ def notify_api_key_created(
             "SUBJECT": "Nouvelle clé d'API sur votre compte RNB",
             "CHANGE_TEXT": (
                 f"La clé d'API « {key_name} » a été créée "
-                f"{_ENVIRONMENT_TEXTS[environment]} {_ORIGIN_TEXTS[origin]}. "
-                "Si vous ne l'avez pas demandée, supprimez-la dans « Mes clés d'API » "
-                "et changez votre mot de passe."
+                f"{_ENVIRONMENT_TEXTS[environment]} {_ORIGIN_TEXTS[origin]}."
             ),
             "ACCOUNT": user.username,
             "CHANGED_AT": paris_time(created_at),
