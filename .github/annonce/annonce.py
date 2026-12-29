@@ -40,7 +40,7 @@ MESSAGES_TO_SEARCH = 100
 TITLE = re.compile(r"(🆕 Nouveau|📈 Amélioré|🔧 Corrigé) : \S.*")
 # Only what is never shown to a user: rnb_id, /buildings/. Whether a word is too technical
 # depends on what the site displays ("Mes clés d'API"), so prompt.txt decides it.
-CODE_NOTATION = re.compile(r"\w+_\w+|(?<![\w/:])/\w[\w/]*")
+CODE_NOTATION = re.compile(r"\w*_\w*|(?<![\w/])/\w[\w/]*")
 
 
 class AnnouncementError(Exception):

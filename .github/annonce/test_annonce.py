@@ -212,13 +212,14 @@ class AnnouncementTest(unittest.TestCase):
                 self.assertIn(text, apis.sent[0][1]["body"])
 
     def test_refuses_code_notation(self):
-        """Column name, API path: both named in the problem."""
-        problem = annonce.find_problem(
-            "🔧 Corrigé : l'API\nLe ban_id revient dans /buildings/closest."
-        )
+        """Column name, API path, even stuck to a colon: named in the problem."""
+        for name in ("ban_id", "_id", "/buildings/closest"):
+            with self.subTest(name):
+                problem = annonce.find_problem(
+                    f"🔧 Corrigé : l'API\nCe nom:{name} répond."
+                )
 
-        self.assertIn("ban_id", problem)
-        self.assertIn("/buildings/closest", problem)
+                self.assertEqual(problem, f"Ces noms viennent du code : {name}.")
 
     def test_two_wrong_answers(self):
         """Empty then unlabelled answer: no announcement, failure titled RNB with a link in the tech room."""
