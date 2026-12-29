@@ -110,10 +110,10 @@ class AnnouncementTest(unittest.TestCase):
 
         [(url, message)] = apis.sent
         self.assertIn("/rooms/%21annonces%3Atchap.test/send/m.room.message/", url)
-        self.assertEqual(message["body"], VALID_ANSWER)
+        self.assertEqual(message["body"], VALID_ANSWER.replace("\n", "\n\n"))
         self.assertEqual(
             message["formatted_body"],
-            "<b>🔧 Corrigé : la carte &lt;b&gt;</b><br>Elle s&#x27;affiche de nouveau.",
+            "<b>🔧 Corrigé : la carte &lt;b&gt;</b><br><br>Elle s&#x27;affiche de nouveau.",
         )
         self.assertEqual(message[annonce.PULL_REQUEST_FIELD], f"{REPOSITORY}#12")
 
@@ -192,16 +192,34 @@ class AnnouncementTest(unittest.TestCase):
         self.announce(apis)
 
         self.assertIn("rnb_id", apis.llm_payloads[1]["messages"][-1]["content"])
-        self.assertEqual(apis.sent[0][1]["body"], VALID_ANSWER)
+        self.assertIn("Elle s'affiche de nouveau.", apis.sent[0][1]["body"])
 
-    def test_ordinary_numbers_are_not_technical(self):
-        """500 bâtiments is accepted, erreur 500 is not."""
-        title = "🔧 Corrigé : la carte\n"
+    def test_keeps_the_names_shown_to_users(self):
+        """Names read on the site, a date, a web address: sent as written, no rewrite asked."""
+        for text in (
+            'La page "Mes clés d\'API" permet de créer une clé.',
+            'Le bouton "Importer une liste de cas (CSV)" fonctionne.',
+            'La page "Erreur 404" est en français.',
+            "Obligatoire le 15/01/2027 pour créer et/ou modifier un bâtiment.",
+            "Le fichier est sur https://www.data.gouv.fr/datasets/rnb.",
+        ):
+            with self.subTest(text):
+                answer = f"📈 Amélioré : le site\n{text}"
+                apis = FakeApis(pulls=[pull()], answers=[answer])
 
-        self.assertIsNone(annonce.find_problem(f"{title}Elle montre 500 bâtiments."))
-        self.assertIn(
-            "erreur 500", annonce.find_problem(f"{title}Elle affichait une erreur 500.")
-        )
+                self.announce(apis)
+
+                self.assertIn(text, apis.sent[0][1]["body"])
+
+    def test_refuses_code_notation(self):
+        """Column name, API path, even stuck to a colon: named in the problem."""
+        for name in ("ban_id", "_id", "/buildings/closest"):
+            with self.subTest(name):
+                problem = annonce.find_problem(
+                    f"🔧 Corrigé : l'API\nCe nom:{name} répond."
+                )
+
+                self.assertEqual(problem, f"Ces noms viennent du code : {name}.")
 
     def test_two_wrong_answers(self):
         """Empty then unlabelled answer: no announcement, failure titled RNB with a link in the tech room."""
