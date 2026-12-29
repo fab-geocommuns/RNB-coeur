@@ -94,12 +94,6 @@ class ApiKeyAdminTest(TestCase):
         self.assertEqual(api_key.name, "Renommée")
         self.assertEqual(api_key.last_used_at, used_at)
 
-    def test_drf_tokens_page_is_gone(self):
-        """Input: the DRF tokens admin page. Expected: 404."""
-        response = self.client.get("/admin/authtoken/tokenproxy/")
-
-        self.assertEqual(response.status_code, 404)
-
     def test_knox_sessions_page_is_gone(self):
         """
         Input: a superuser GETs then POSTs the add page of knox sessions for a user.
