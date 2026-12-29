@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1312" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="titre">Savoir sur quelles parcelles se trouve un bâtiment</title>
+  <desc id="desc">On pose le bâtiment du RNB sur les parcelles du cadastre, les terrains. Toutes les parcelles qu'il touche sont gardées, sans minimum ; un bâtiment qui ne fait que toucher le bord compte avec une part de 0 %, et les bâtiments démolis comptent aussi. On calcule ensuite la part de la surface du bâtiment dans chaque parcelle, par exemple 80 % sur la parcelle A et 20 % sur la parcelle B. Un bâtiment connu seulement par un point compte pour 100 %. On répond dans les deux sens : les parcelles d'un bâtiment, par numéro de parcelle, ou les bâtiments d'une parcelle, la plus grande part d'abord. Un numéro de parcelle inconnu donne une erreur. Si aucune parcelle et aucun bâtiment ne se touchent, la réponse est vide. Le calcul est refait à chaque demande. Attention : si le cadastre et le RNB sont décalés, un bâtiment peut déborder sur la parcelle du voisin. Ce calcul compare des dessins, il ne dit rien de la propriété ni des impôts.</desc>
+  <style>
+    .fond { fill: #ffffff; }
+    .titre { font-size: 30px; font-weight: bold; fill: #161616; }
+    .resume { font-size: 19px; fill: #3a3a3a; }
+    .etape { font-size: 21px; font-weight: bold; fill: #161616; }
+    .texte { font-size: 17px; fill: #3a3a3a; }
+    .note { font-size: 16px; fill: #3a3a3a; }
+    .fort { font-weight: bold; fill: #161616; }
+    .cadre { fill: #ffffff; stroke: #cecece; stroke-width: 1.5; }
+    .carte { fill: #f6f6f6; stroke: #cecece; stroke-width: 1; }
+    .batiment { fill: #cacafb; stroke: #000091; stroke-width: 2; }
+    .numero { fill: #000091; }
+    .numero-texte { font-size: 18px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+    .fleche { fill: none; stroke: #666666; stroke-width: 2; }
+    .parcelle { fill: #fbf6ed; stroke: #716043; stroke-width: 2; stroke-dasharray: 2 4; }
+    .parcelle-texte { font-size: 16px; font-weight: bold; fill: #716043; }
+    .doute { fill: #fff4e5; stroke: #b34000; stroke-width: 1.5; }
+    .doute-texte { font-size: 16px; font-weight: bold; fill: #b34000; text-anchor: middle; }
+    .refus { fill: #ffe9e9; stroke: #ce0500; stroke-width: 1.5; }
+    .refus-texte { font-size: 16px; font-weight: bold; fill: #ce0500; text-anchor: middle; }
+    .centre { text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="pointe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#666666"/></marker>
+  </defs>
+
+  <rect class="fond" width="900" height="1312"/>
+
+  <text class="titre" x="30" y="50">Savoir sur quelles parcelles se trouve un bâtiment</text>
+  <text class="resume" x="30" y="84">Une parcelle est un terrain du cadastre. On compare son dessin à celui du bâtiment.</text>
+
+  <!-- Step 1 -->
+  <circle class="numero" cx="47" cy="130" r="17"/><text class="numero-texte" x="47" y="136">1</text>
+  <text class="etape" x="76" y="137">On pose le bâtiment du RNB sur les parcelles du cadastre</text>
+  <g transform="translate(30 162)">
+    <rect class="parcelle" x="0" y="0" width="190" height="200"/><text class="parcelle-texte" x="10" y="24">Parcelle A</text><rect class="parcelle" x="190" y="0" width="105" height="200"/><text class="parcelle-texte" x="200" y="24">Parcelle B</text><rect class="parcelle" x="295" y="0" width="105" height="200"/><text class="parcelle-texte" x="305" y="24">Parcelle C</text>
+    <rect class="batiment" x="70" y="70" width="150" height="90"/>
+    <path d="M190 70 V160" stroke="#716043" stroke-width="2" stroke-dasharray="2 4"/>
+  </g>
+  <text class="texte" x="460" y="186">On garde <tspan class="fort">toutes</tspan> les parcelles que le bâtiment</text>
+    <text class="texte" x="460" y="210">touche, même un tout petit peu : ici A et B.</text>
+    <text class="texte" x="460" y="234">La parcelle C n'est pas touchée.</text>
+  <text class="texte" x="460" y="276">Il n'y a pas de minimum. Un bâtiment qui ne</text>
+    <text class="texte" x="460" y="300">fait que toucher le bord compte aussi, avec</text>
+    <text class="texte" x="460" y="324">une part de 0 %.</text>
+  <text class="texte" x="460" y="366">Un bâtiment démoli compte aussi.</text>
+
+  <!-- Step 2 -->
+  <circle class="numero" cx="47" cy="416" r="17"/><text class="numero-texte" x="47" y="422">2</text>
+  <text class="etape" x="76" y="423">On calcule la part du bâtiment dans chaque parcelle</text>
+  <g transform="translate(30 448)">
+    <rect class="carte" width="400" height="150" rx="4"/>
+    <rect class="batiment" x="40" y="26" width="240" height="70"/><text class="texte fort centre" x="160" y="67">80 %</text>
+    <rect class="batiment" x="310" y="26" width="60" height="70"/><text class="texte fort centre" x="340" y="67">20 %</text>
+    <text class="parcelle-texte centre" x="160" y="126">Parcelle A</text>
+    <text class="parcelle-texte centre" x="340" y="126">Parcelle B</text>
+  </g>
+  <text class="texte" x="460" y="474">Ici, 80 % de la surface du bâtiment est sur</text>
+    <text class="texte" x="460" y="498">la parcelle A et 20 % sur la parcelle B.</text>
+  <text class="texte" x="460" y="540">Un bâtiment connu seulement par un point,</text>
+    <text class="texte" x="460" y="564">sans contour, compte pour 100 % dans la</text>
+    <text class="texte" x="460" y="588">parcelle où il se trouve.</text>
+
+  <!-- Step 3 -->
+  <circle class="numero" cx="47" cy="650" r="17"/><text class="numero-texte" x="47" y="656">3</text>
+  <text class="etape" x="76" y="657">On répond dans les deux sens</text>
+  <g transform="translate(30 682)">
+    <rect class="cadre" width="270" height="196" rx="4"/>
+    <text class="texte fort" x="16" y="30">Les parcelles d'un bâtiment</text>
+    <rect class="batiment" x="16" y="62" width="60" height="50"/>
+    <path class="fleche" d="M82 87 H108" marker-end="url(#pointe)"/>
+    <text class="texte" x="124" y="78">Parcelle A : 80 %</text>
+    <text class="texte" x="124" y="106">Parcelle B : 20 %</text>
+    <text class="note" x="16" y="152">Dans l'ordre des numéros</text>
+    <text class="note" x="16" y="173">de parcelle.</text>
+  </g>
+  <g transform="translate(315 682)">
+    <rect class="cadre" width="270" height="196" rx="4"/>
+    <text class="texte fort" x="16" y="30">Les bâtiments d'une parcelle</text>
+    <rect class="parcelle" x="16" y="62" width="60" height="50"/><text class="parcelle-texte centre" x="46" y="93">A</text>
+    <path class="fleche" d="M82 87 H108" marker-end="url(#pointe)"/>
+    <rect class="batiment" x="118" y="60" width="24" height="22"/><text class="texte" x="150" y="78">100 % sur A</text>
+    <rect class="batiment" x="118" y="90" width="24" height="22"/><text class="texte" x="150" y="108">80 % sur A</text>
+    <text class="note" x="16" y="152">La plus grande part d'abord.</text>
+  </g>
+  <g transform="translate(600 682)">
+    <rect class="cadre" width="270" height="196" rx="4"/>
+    <text class="texte fort" x="16" y="30">Parcelle inconnue</text>
+    <text class="note" x="16" y="68">Le numéro demandé n'est pas</text>
+    <text class="note" x="16" y="89">dans les parcelles connues</text>
+    <text class="note" x="16" y="110">du RNB.</text>
+    <rect class="refus" x="16" y="146" width="238" height="34" rx="17"/><text class="refus-texte" x="135" y="169">✕ Erreur</text>
+  </g>
+  <text class="note" x="30" y="908">Le calcul est refait à chaque demande. Si rien ne se touche, la réponse est vide.</text>
+
+  <!-- Offset case -->
+  <g transform="translate(30 940)">
+    <rect class="cadre" width="840" height="278" rx="4"/>
+    <text class="etape" x="20" y="36">Attention aux décalages entre le cadastre et le RNB</text>
+    <text class="note fort" x="20" y="70">Sur le terrain</text>
+    <g transform="translate(20 82)">
+      <rect class="parcelle" x="0" y="0" width="110" height="130"/><text class="parcelle-texte" x="10" y="24">A</text><rect class="parcelle" x="110" y="0" width="70" height="130"/><text class="parcelle-texte" x="120" y="24">B</text>
+      <rect class="batiment" x="16" y="44" width="78" height="60"/>
+    </g>
+    <path class="fleche" d="M208 147 H238" marker-end="url(#pointe)"/>
+    <text class="note fort" x="246" y="70">Dans les données</text>
+    <g transform="translate(246 82)">
+      <rect class="parcelle" x="0" y="0" width="110" height="130"/><text class="parcelle-texte" x="10" y="24">A</text><rect class="parcelle" x="110" y="0" width="70" height="130"/><text class="parcelle-texte" x="120" y="24">B</text>
+      <rect class="batiment" x="48" y="44" width="78" height="60"/>
+      <path d="M110 44 V104" stroke="#716043" stroke-width="2" stroke-dasharray="2 4"/>
+    </g>
+    <text class="note" x="246" y="236">La parcelle B est</text>
+    <text class="note" x="246" y="257">donnée à tort.</text>
+    <text class="texte" x="480" y="86">Les deux dessins ne tombent pas toujours</text>
+    <text class="texte" x="480" y="110">juste. Ici, le bâtiment est sur A, mais son</text>
+    <text class="texte" x="480" y="134">dessin déborde sur B, chez le voisin.</text>
+    <text class="texte" x="480" y="164">Ce calcul compare des dessins. Il ne dit</text>
+    <text class="texte" x="480" y="188">rien de la propriété ni des impôts.</text>
+    <rect class="doute" x="480" y="212" width="238" height="34" rx="17"/><text class="doute-texte" x="599" y="235">? À vérifier</text>
+  </g>
+
+  <!-- Legend -->
+  <path d="M30 1248 H870" stroke="#dddddd"/>
+  <g transform="translate(30 1284)">
+    <rect class="batiment" x="0" y="-16" width="24" height="24"/><text class="note" x="34" y="2">Bâtiment du RNB (référentiel national des bâtiments)</text>
+    <rect class="parcelle" x="500" y="-16" width="24" height="24"/><text class="note" x="534" y="2">Parcelle du cadastre</text>
+  </g>
+</svg>

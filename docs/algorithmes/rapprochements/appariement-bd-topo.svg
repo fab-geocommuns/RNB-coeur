@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1399" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="titre">Relier les bâtiments du RNB à ceux de la BD Topo</title>
+  <desc id="desc">L'IGN, l'Institut national de l'information géographique et forestière, relie les bâtiments du RNB ajoutés ou modifiés chez lui depuis 2 jours aux bâtiments de la BD Topo, sa base de cartes, situés à 100 mètres ou moins. Il suit les mêmes étapes pour les bâtiments de la BD Topo créés depuis 8 jours. Chaque étape ne prend que les bâtiments laissés par les précédentes. D'abord, un bâtiment sans aucun bâtiment de l'autre base à 20 mètres ou moins ne reçoit pas de lien. Ensuite, un lien est ajouté si la fiche RNB contient déjà l'identifiant du bâtiment BD Topo. Puis si les deux dessins sont presque les mêmes, avec trois règles à respecter à la fois : partie commune de 4 mètres carrés ou plus, écart de surface de moins de 3 mètres carrés, écart de longueur du contour de moins de 3 mètres. Puis si des bâtiments RNB qui se touchent, réunis en un seul dessin, respectent ces mêmes règles : chacun reçoit le lien. Puis si le bâtiment RNB est contenu dans un bâtiment BD Topo, à 50 centimètres près. Un bâtiment qu'aucune étape n'a relié ne reçoit aucun nouveau lien. Un bâtiment peut avoir plusieurs liens, et un lien connu est gardé, sauf si l'un des deux bâtiments est supprimé de sa base, ou si celui du RNB est démoli. La dernière étape, qui tourne encore mais dont le retrait est prévu, relie les balcons : un petit bâtiment BD Topo de moins de 25 mètres carrés, laissé par les étapes précédentes, qui touche un bâtiment RNB plus grand, avec moins de 3 mètres carrés en commun ; ce bâtiment RNB, lui, a pu être lié à une étape précédente.</desc>
+  <style>
+    .fond { fill: #ffffff; }
+    .titre { font-size: 30px; font-weight: bold; fill: #161616; }
+    .resume { font-size: 19px; fill: #3a3a3a; }
+    .etape { font-size: 21px; font-weight: bold; fill: #161616; }
+    .texte { font-size: 17px; fill: #3a3a3a; }
+    .note { font-size: 16px; fill: #3a3a3a; }
+    .fort { font-weight: bold; fill: #161616; }
+    .cadre { fill: #ffffff; stroke: #cecece; stroke-width: 1.5; }
+    .carte { fill: #f6f6f6; stroke: #cecece; stroke-width: 1; }
+    .batiment { fill: #cacafb; stroke: #000091; stroke-width: 2; }
+    .mesure { stroke: #b34000; stroke-width: 2; }
+    .mesure-texte { font-size: 16px; font-weight: bold; fill: #b34000; }
+    .numero { fill: #000091; }
+    .numero-texte { font-size: 18px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+    .fleche { fill: none; stroke: #666666; stroke-width: 2; }
+    .oui { fill: #e3fdeb; stroke: #18753c; stroke-width: 1.5; }
+    .oui-texte { font-size: 16px; font-weight: bold; fill: #18753c; text-anchor: middle; }
+    .neutre { fill: #eeeeee; stroke: #666666; stroke-width: 1.5; }
+    .neutre-texte { font-size: 16px; font-weight: bold; fill: #3a3a3a; text-anchor: middle; }
+    .autre { fill: #ffffff; stroke: #000091; stroke-width: 2; stroke-dasharray: 6 4; }
+    .autre-contour { fill: none; stroke: #000091; stroke-width: 2; stroke-dasharray: 6 4; }
+    .centre { text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="pointe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#666666"/></marker>
+  </defs>
+
+  <rect class="fond" width="900" height="1399"/>
+
+  <text class="titre" x="30" y="50">Relier les bâtiments du RNB à ceux de la BD Topo</text>
+  <text class="resume" x="30" y="84">La BD Topo est la base de cartes de l'IGN, l'Institut national de l'information</text>
+    <text class="resume" x="30" y="108">géographique et forestière.</text>
+  <text class="texte" x="30" y="142">L'IGN compare les bâtiments du RNB ajoutés ou modifiés chez lui depuis 2 jours avec</text>
+    <text class="texte" x="30" y="166">les bâtiments de la BD Topo situés à 100 m ou moins. Il suit les mêmes étapes pour</text>
+    <text class="texte" x="30" y="190">les bâtiments de la BD Topo créés depuis 8 jours.</text>
+  <text class="texte fort" x="30" y="220">Chaque étape ne prend que les bâtiments laissés par les étapes précédentes.</text>
+
+  <g transform="translate(30 242)">
+    <rect class="cadre" width="405" height="294" rx="4"/>
+    <circle class="numero" cx="29" cy="29" r="17"/><text class="numero-texte" x="29" y="35">1</text>
+  <text class="etape" x="58" y="36">Bâtiments isolés</text>
+    <rect class="carte" x="16" y="56" width="373" height="106"/>
+    <g transform="translate(0 -6)"><rect class="batiment" x="50" y="82" width="70" height="66"/><rect class="autre" x="285" y="82" width="70" height="66"/><path class="mesure" d="M120 115 H285 M120 108 V122 M285 108 V122"/><text class="mesure-texte centre" x="202" y="104">plus de 20 m</text></g>
+    <text class="note" x="16" y="186">Aucun bâtiment de l'autre base à 20 m ou moins.</text>
+    <text class="note" x="16" y="207">Des bâtiments qui se touchent comptent pour</text>
+    <text class="note" x="16" y="228">un seul bloc.</text>
+    <rect class="neutre" x="16" y="248" width="373" height="34" rx="17"/><text class="neutre-texte" x="202.5" y="271">Aucun lien ajouté</text>
+  </g>
+
+  <g transform="translate(465 242)">
+    <rect class="cadre" width="405" height="294" rx="4"/>
+    <circle class="numero" cx="29" cy="29" r="17"/><text class="numero-texte" x="29" y="35">2</text>
+  <text class="etape" x="58" y="36">Même identifiant</text>
+    <rect class="carte" x="16" y="56" width="373" height="106"/>
+    <g transform="translate(0 -6)"><rect class="batiment" x="26" y="68" width="180" height="94"/><text class="note fort centre" x="116" y="91">Fiche du RNB</text><text class="note centre" x="116" y="118">identifiant BD Topo :</text><text class="note fort centre" x="116" y="147">XXX</text><rect class="autre" x="241" y="68" width="138" height="94"/><text class="note fort centre" x="310" y="91">BD Topo</text><text class="note centre" x="310" y="118">identifiant :</text><text class="note fort centre" x="310" y="147">XXX</text><path class="fleche" d="M141 141 H285" marker-start="url(#pointe)" marker-end="url(#pointe)"/></g>
+    <text class="note" x="16" y="186">La fiche du bâtiment RNB contient déjà</text>
+    <text class="note" x="16" y="207">l'identifiant du bâtiment BD Topo.</text>
+    <rect class="oui" x="16" y="248" width="373" height="34" rx="17"/><text class="oui-texte" x="202.5" y="271">✓ Lien ajouté</text>
+  </g>
+
+  <g transform="translate(30 548)">
+    <rect class="cadre" width="405" height="315" rx="4"/>
+    <circle class="numero" cx="29" cy="29" r="17"/><text class="numero-texte" x="29" y="35">3</text>
+  <text class="etape" x="58" y="36">Presque le même dessin</text>
+    <rect class="carte" x="16" y="56" width="373" height="106"/>
+    <g transform="translate(0 -6)"><rect class="batiment" x="128" y="72" width="140" height="82"/><rect class="autre-contour" x="134" y="77" width="140" height="83"/></g>
+    <text class="note" x="16" y="186">Il faut les trois règles à la fois :</text>
+    <text class="note" x="16" y="207">Partie commune : 4 m² ou plus.</text>
+    <text class="note" x="16" y="228">Écart de surface : moins de 3 m².</text>
+    <text class="note" x="16" y="249">Écart de longueur du contour : moins de 3 m.</text>
+    <rect class="oui" x="16" y="269" width="373" height="34" rx="17"/><text class="oui-texte" x="202.5" y="292">✓ Lien ajouté</text>
+  </g>
+
+  <g transform="translate(465 548)">
+    <rect class="cadre" width="405" height="315" rx="4"/>
+    <circle class="numero" cx="29" cy="29" r="17"/><text class="numero-texte" x="29" y="35">4</text>
+  <text class="etape" x="58" y="36">Bâtiments RNB qui se touchent</text>
+    <rect class="carte" x="16" y="56" width="373" height="106"/>
+    <g transform="translate(0 -6)"><rect class="batiment" x="92" y="72" width="70" height="82"/><rect class="batiment" x="162" y="72" width="62" height="82"/><rect class="batiment" x="224" y="72" width="80" height="82"/><rect class="autre-contour" x="97" y="77" width="212" height="83"/></g>
+    <text class="note" x="16" y="186">On les réunit en un seul dessin. Si ce dessin</text>
+    <text class="note" x="16" y="207">respecte les 3 règles de l'étape 3, ils sont tous</text>
+    <text class="note" x="16" y="228">liés au même bâtiment BD Topo.</text>
+    <rect class="oui" x="16" y="269" width="373" height="34" rx="17"/><text class="oui-texte" x="202.5" y="292">✓ Lien ajouté à chacun</text>
+  </g>
+
+  <g transform="translate(30 875)">
+    <rect class="cadre" width="405" height="336" rx="4"/>
+    <circle class="numero" cx="29" cy="29" r="17"/><text class="numero-texte" x="29" y="35">5</text>
+  <text class="etape" x="58" y="36">Bâtiment RNB à l'intérieur</text>
+    <rect class="carte" x="16" y="56" width="373" height="106"/>
+    <g transform="translate(0 -6)"><rect class="autre" x="100" y="68" width="190" height="94"/><rect class="batiment" x="95" y="82" width="94" height="66"/><rect class="autre-contour" x="100" y="68" width="190" height="94"/></g>
+    <text class="note" x="16" y="186">Le bâtiment RNB tient dans un bâtiment BD Topo.</text>
+    <text class="note" x="16" y="207">Il peut en dépasser de 50 cm au plus.</text>
+    <rect class="oui" x="16" y="290" width="373" height="34" rx="17"/><text class="oui-texte" x="202.5" y="313">✓ Lien ajouté</text>
+  </g>
+
+  <!-- Balcony step, to be removed: rnb-bdtopo-sync#12
+       Delete this whole group, the last sentence of the desc above, and in the README
+       the balcony sentence and the word "balcons" in the image alternative text. -->
+  <g id="etape-balcons" transform="translate(465 875)">
+    <rect class="cadre" width="405" height="336" rx="4"/>
+    <circle class="numero" cx="29" cy="29" r="17"/><text class="numero-texte" x="29" y="35">6</text>
+    <text class="etape" x="58" y="36">Balcons</text>
+    <rect class="carte" x="16" y="56" width="373" height="106"/>
+    <g transform="translate(0 -6)"><rect class="autre" x="230" y="96" width="50" height="38"/><rect class="batiment" x="110" y="68" width="130" height="94"/><rect class="autre-contour" x="230" y="96" width="50" height="38"/></g>
+    <text class="note" x="16" y="186">Un petit bâtiment BD Topo (moins de 25 m²),</text>
+    <text class="note" x="16" y="207">laissé par les étapes 1 à 5, touche un bâtiment</text>
+    <text class="note" x="16" y="228">RNB plus grand (moins de 3 m² en commun).</text>
+    <text class="note" x="16" y="249">Ce bâtiment RNB a pu être lié à ces étapes.</text>
+    <text class="note" x="16" y="270">L'étape tourne encore, son retrait est prévu.</text>
+    <rect class="oui" x="16" y="290" width="373" height="34" rx="17"/><text class="oui-texte" x="202.5" y="313">✓ Lien ajouté</text>
+  </g>
+
+  <!-- Outcome -->
+  <text class="texte" x="30" y="1247">À la fin, pour un bâtiment qu'aucune étape n'a relié :</text>
+  <rect class="neutre" x="465" y="1224" width="238" height="34" rx="17"/><text class="neutre-texte" x="584" y="1247">Aucun lien ajouté</text>
+  <text class="note" x="30" y="1279">Un bâtiment peut avoir plusieurs liens, dans un sens comme dans l'autre.</text>
+    <text class="note" x="30" y="1301">Un lien connu est gardé, sauf si l'un des deux bâtiments est supprimé de sa base,</text>
+    <text class="note" x="30" y="1323">ou si celui du RNB est démoli.</text>
+
+  <!-- Legend -->
+  <path d="M30 1341 H870" stroke="#dddddd"/>
+  <g transform="translate(30 1373)">
+    <rect class="batiment" x="0" y="-16" width="24" height="24"/><text class="note" x="34" y="2">Bâtiment du RNB (référentiel national des bâtiments)</text>
+    <rect class="autre" x="500" y="-16" width="24" height="24"/><text class="note" x="534" y="2">Bâtiment de la BD Topo</text>
+  </g>
+</svg>
