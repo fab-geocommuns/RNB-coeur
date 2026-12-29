@@ -5,6 +5,7 @@ from urllib.parse import urlencode, urlparse
 
 import requests
 import sentry_sdk
+from api_alpha.utils.authentication import IsSiteSession
 from authlib.jose import jwt as jose_jwt
 from batid.models import ProConnectIdentity, UserProfile
 from batid.services.organization import link_user_to_organization
@@ -17,11 +18,8 @@ from django.core import signing
 from django.core.cache import cache
 from django.db import transaction
 from django.http import HttpResponseRedirect
-from django.utils import timezone
+from django.utils.crypto import constant_time_compare
 from rest_framework import status
-from rest_framework.authentication import TokenAuthentication
-from rest_framework.authtoken.models import Token
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -60,14 +58,14 @@ logger = logging.getLogger(__name__)
 #  - redirects the browser back to the redirect_url the website provided in step 1, with ?code=...
 #
 #  6. Website (rnb-site)
-#  - POSTs the one-time code server side to ExchangeView and receives the session token.
-#  The token never appears in a URL.
+#  - POSTs the one-time code server side to ExchangeView and receives a new session id.
+#  The session id never appears in a URL.
 #
 # LOGOUT FLOW
 # ───────────
 #  1. Website (rnb-site)
 #  - user clicks "Logout".
-#  - the site calls LogoutView with the token and an optional post_logout_redirect_uri.
+#  - the site calls LogoutView with the session id and an optional post_logout_redirect_uri.
 #
 #  2. LogoutView (rnb-coeur)
 #  - builds a signed state containing the post_logout_redirect_uri.
@@ -198,7 +196,7 @@ def fetch_userinfo(access_token):
 # One-time login codes
 # ---------------------------------------------------------------------------
 
-LOGIN_CODE_CACHE_PREFIX = "pro_connect_login_code:"
+LOGIN_CODE_CACHE_PREFIX = "site_login_code:"
 LOGIN_CODE_TTL_SECONDS = 60
 LOGIN_CODE_MAX_LENGTH = 64
 # Matches Pro Connect's own interaction lifetime and its 1 h email code, so a
@@ -211,23 +209,37 @@ ACR_NOT_SATISFIED_DESCRIPTION = "requested ACRs could not be satisfied"
 
 
 def issue_login_code(user: User, *, ttl_seconds: int = LOGIN_CODE_TTL_SECONDS) -> str:
-    """Store a short-lived one-time code mapped to the user id and return it."""
+    """Store a short-lived one-time code for the user and return it.
+
+    The code is tied to the current password: changing the password must also refuse
+    the codes not exchanged yet, as it closes the open sessions.
+    """
     code = secrets.token_urlsafe(32)
-    cache.set(LOGIN_CODE_CACHE_PREFIX + code, user.pk, timeout=ttl_seconds)
+    cache.set(
+        LOGIN_CODE_CACHE_PREFIX + code,
+        (user.pk, user.get_session_auth_hash()),
+        timeout=ttl_seconds,
+    )
     return code
 
 
-def consume_login_code(code: str) -> int | None:
-    """Return the user id of a live code and invalidate it, or None.
+def consume_login_code(code: str) -> User | None:
+    """Return the active user of a live code and invalidate it, or None.
 
-    Concurrent calls with the same code may all read the id, but cache.delete()
+    Concurrent calls with the same code may all read the entry, but cache.delete()
     returns True for exactly one of them (Redis DEL is atomic), so only one wins.
     """
     key = LOGIN_CODE_CACHE_PREFIX + code
-    user_id = cache.get(key)
-    if user_id is None or not cache.delete(key):
+    entry = cache.get(key)
+    if entry is None or not cache.delete(key):
         return None
-    return user_id
+    user_id, password_hash = entry
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    if user is None or not constant_time_compare(
+        user.get_session_auth_hash(), password_hash
+    ):
+        return None
+    return user
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +251,6 @@ def get_or_create_user_from_pro_connect(userinfo, id_token):
     """Find or create a user from Pro Connect userinfo claims.
 
     Lookup order: by sub, then by email, then create new.
-    Returns (user, token).
     """
     sub = userinfo["sub"]
     email = userinfo["email"]
@@ -258,8 +269,7 @@ def get_or_create_user_from_pro_connect(userinfo, id_token):
         identity.last_id_token = id_token
         identity.siret = siret
         identity.save(update_fields=["last_id_token", "siret", "updated_at"])
-        token, _ = Token.objects.get_or_create(user=user)
-        return user, token
+        return user
     except ProConnectIdentity.DoesNotExist:
         pass
 
@@ -279,8 +289,7 @@ def get_or_create_user_from_pro_connect(userinfo, id_token):
             user.is_active = True
             user.set_unusable_password()
         user.save(update_fields=["first_name", "last_name", "is_active", "password"])
-        token, _ = Token.objects.get_or_create(user=user)
-        return user, token
+        return user
     except User.DoesNotExist:
         pass
 
@@ -310,13 +319,12 @@ def get_or_create_user_from_pro_connect(userinfo, id_token):
         ProConnectIdentity.objects.create(
             user=user, sub=sub, last_id_token=id_token, siret=siret
         )
-        token = Token.objects.create(user=user)
 
         # This is the only Pro Connect branch that creates a production account,
         # so it is the only one that needs a sandbox counterpart.
         transaction.on_commit(lambda: mirror_user_to_sandbox(user))
 
-    return user, token
+    return user
 
 
 # ---------------------------------------------------------------------------
@@ -428,7 +436,7 @@ class CallbackView(APIView):
                     add_params_to_url(redirect_uri, {"error": "mfa_required"})
                 )
             userinfo = fetch_userinfo(access_token)
-            user, _ = get_or_create_user_from_pro_connect(userinfo, id_token)
+            user = get_or_create_user_from_pro_connect(userinfo, id_token)
 
             if not user.is_active:
                 # We block any user we disabled manually
@@ -446,8 +454,6 @@ class CallbackView(APIView):
                 )
                 sentry_sdk.capture_exception()
 
-            user.last_login = timezone.now()
-            user.save(update_fields=["last_login"])
             login_code = issue_login_code(user)
 
         except Exception:
@@ -479,12 +485,7 @@ class ExchangeView(APIView):
                 {"error": "missing_code"}, status=status.HTTP_400_BAD_REQUEST
             )
 
-        user_id = (
-            consume_login_code(code) if len(code) <= LOGIN_CODE_MAX_LENGTH else None
-        )
-        user = (
-            User.objects.filter(pk=user_id, is_active=True).first() if user_id else None
-        )
+        user = consume_login_code(code) if len(code) <= LOGIN_CODE_MAX_LENGTH else None
         if user is None:
             return Response(
                 {"error": "invalid_code"}, status=status.HTTP_400_BAD_REQUEST
@@ -494,8 +495,7 @@ class ExchangeView(APIView):
 
 
 class LogoutView(APIView):
-    authentication_classes = [TokenAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsSiteSession]
 
     def get(self, request):
         try:

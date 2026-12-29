@@ -15,6 +15,7 @@ class BrevoTemplate(IntEnum):
 
     REPORT_ACTIVITY = 75
     MFA_CHANGE = 77
+    API_KEY_CREATED = 80
 
 
 class BrevoError(Exception):

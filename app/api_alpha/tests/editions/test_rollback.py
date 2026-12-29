@@ -6,11 +6,11 @@ from batid.tests.factories.users import (
     ContributorUserFactory,
     ReviewerUserFactory,
     RollbackUserFactory,
+    create_api_key_for,
 )
 from django.contrib.auth.models import User
 from django.contrib.gis.geos import GEOSGeometry
 from django.test import override_settings
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APITransactionTestCase
 
 
@@ -45,8 +45,7 @@ class RollbackEventViewTest(APITransactionTestCase):
     # ----- helpers -----
 
     def _auth(self, user):
-        token = Token.objects.get(user=user)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + create_api_key_for(user))
 
     def _url(self, event_id):
         return f"/api/alpha/editions/{event_id}/rollback/"
