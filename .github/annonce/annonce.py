@@ -17,6 +17,7 @@ import json
 import mimetypes
 import os
 import re
+import struct
 import sys
 import time
 import urllib.error
@@ -70,6 +71,9 @@ MEDIA = re.compile(
 HTML_ALT = re.compile(r"\balt=\"([^\"]*)\"")
 CHOSEN_MEDIA = re.compile(r"(\d+) : (\S.*)")
 MEDIA_MAX_COUNT = 4
+# Tchap answers 413 above this size.
+MEDIA_MAX_SIZE_IN_BYTES = 20 * 1024 * 1024
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 class AnnouncementError(Exception):
@@ -154,13 +158,8 @@ def announce(*, repository: str, sha: str, dry_run: bool = False) -> str:
             PULL_REQUEST_FIELD: pull_request.reference,
         },
     )
-    try:
-        count = send_media(pull_request=pull_request, announcement_id=announcement_id)
-    except Exception as error:
-        # The announcement is already out, so the tech team is not alerted for its images.
-        reason = public_reason(error)
-        return f"{pull_request.reference} est annoncée, images non envoyées : {reason}."
-    return f"{pull_request.reference} est annoncée, images envoyées : {count}."
+    outcome = send_media(pull_request=pull_request, announcement_id=announcement_id)
+    return f"{pull_request.reference} est annoncée, {outcome}."
 
 
 def link_to(reference: str) -> str:
@@ -194,27 +193,28 @@ def find_twins(pull_request: PullRequest) -> list[str]:
     if other is None:
         return []
     twins = []
-    try:
-        for number in mentions(text=pull_request.description, repository=other):
-            # An issue and a pull request are written the same way: RNB-coeur#12.
+    for number in mentions(text=pull_request.description, repository=other):
+        try:
+            # An issue and a pull request are written the same way: owner/RNB-coeur#12.
             mentioned = call_json(
                 url=f"https://api.github.com/repos/{other}/issues/{number}",
                 token=setting("GITHUB_TOKEN"),
             )
-            mentions_back = pull_request.number in mentions(
-                text=mentioned["body"] or "", repository=pull_request.repository
-            )
-            if "pull_request" in mentioned and mentions_back:
-                twins.append(f"{other}#{number}")
-    except AnnouncementError as error:
-        print(f"PR de l'autre dépôt non trouvées : {error}", file=sys.stderr)
+        except AnnouncementError as error:
+            print(f"{other}#{number} n'a pas pu être lue : {error}", file=sys.stderr)
+            continue
+        mentions_back = pull_request.number in mentions(
+            text=mentioned["body"] or "", repository=pull_request.repository
+        )
+        if "pull_request" in mentioned and mentions_back:
+            twins.append(f"{other}#{number}")
     return twins
 
 
 def mentions(*, text: str, repository: str) -> list[int]:
-    """Return the numbers written as RNB-site#12 or .../RNB-site/pull/12."""
-    name = re.escape(repository.split("/")[-1])
-    return sorted({int(n) for n in re.findall(rf"\b{name}(?:#|/pull/)(\d+)", text)})
+    """Return the numbers written as owner/repository#12 or owner/repository/pull/12."""
+    pattern = rf"(?<![\w-]){re.escape(repository)}(?:#|/pull/)(\d+)"
+    return sorted({int(number) for number in re.findall(pattern, text)})
 
 
 def is_already_announced(pull_request: PullRequest) -> bool:
@@ -287,27 +287,35 @@ def find_problem(answer: str) -> str | None:
     return None
 
 
-def send_media(*, pull_request: PullRequest, announcement_id: str) -> int:
-    """Send the chosen images in the thread of the announcement and return their number."""
-    chosen = choose_media(pull_request)
-    # Everything is uploaded first, so that a failure does not leave half a thread.
-    messages = [message for media in chosen for message in media_messages(media)]
-    for position, message in enumerate(messages):
-        send_to_tchap(
-            room_id=setting("TCHAP_ANNONCES_ROOM_ID"),
-            transaction_id=f"annonce-{pull_request.reference}-{position}",
-            content={
-                **message,
-                "m.relates_to": {
-                    "rel_type": "m.thread",
-                    "event_id": announcement_id,
-                    # Shown as a reply by the applications that have no threads.
-                    "is_falling_back": True,
-                    "m.in_reply_to": {"event_id": announcement_id},
-                },
-            },
-        )
-    return len(chosen)
+def send_media(*, pull_request: PullRequest, announcement_id: str) -> str:
+    """Send the chosen images in the thread of the announcement and say what was sent.
+
+    The announcement is already out: a failure is told in the logs, without an alert.
+    """
+    sent = 0
+    try:
+        # Everything is uploaded first, so that an unreadable file stops the whole thread.
+        uploaded = [media_messages(media) for media in choose_media(pull_request)]
+        for messages in uploaded:
+            for message in messages:
+                send_to_tchap(
+                    room_id=setting("TCHAP_ANNONCES_ROOM_ID"),
+                    transaction_id=f"annonce-{pull_request.reference}-{sent}-{message['msgtype']}",
+                    content={
+                        **message,
+                        "m.relates_to": {
+                            "rel_type": "m.thread",
+                            "event_id": announcement_id,
+                            # Shown as a reply by the applications that have no threads.
+                            "is_falling_back": True,
+                            "m.in_reply_to": {"event_id": announcement_id},
+                        },
+                    },
+                )
+            sent += 1
+    except Exception as error:
+        return f"images envoyées : {sent}, puis {public_reason(error)}"
+    return f"images envoyées : {sent}"
 
 
 def choose_media(pull_request: PullRequest) -> list[Media]:
@@ -351,7 +359,11 @@ def number_media(description: str) -> tuple[str, list[str]]:
 
 
 def media_messages(media: Media) -> list[dict[str, Any]]:
-    """Copy a file from GitHub to Tchap and return its caption and the file as messages."""
+    """Copy a file from GitHub to Tchap and return its caption and the file as messages.
+
+    A file too large for Tchap is replaced by its link. Two messages, because the older Android application of Tchap does not show the
+    caption that an image can carry.
+    """
     data, media_type = call(
         request=urllib.request.Request(media.address),
         read=lambda reply: (reply.read(), reply.headers.get_content_type()),
@@ -359,6 +371,15 @@ def media_messages(media: Media) -> list[dict[str, Any]]:
     kind = media_type.split("/")[0]
     if kind not in ("image", "video"):
         raise AnnouncementError(f"un fichier est de type {media_type}")
+    if len(data) > MEDIA_MAX_SIZE_IN_BYTES:
+        label = "Ouvrir la vidéo" if kind == "video" else "Ouvrir l'image"
+        return [
+            html_message(
+                body=f"{media.caption}\n{media.address}",
+                html=f"<b>{escape(media.caption)}</b><br>"
+                f'<a href="{escape(media.address)}">{label}</a>',
+            )
+        ]
     upload = call(
         request=urllib.request.Request(
             f"{homeserver_url()}/_matrix/media/v3/upload",
@@ -376,9 +397,21 @@ def media_messages(media: Media) -> list[dict[str, Any]]:
             "msgtype": f"m.{kind}",
             "body": f"{kind}{mimetypes.guess_extension(media_type) or ''}",
             "url": upload["content_uri"],
-            "info": {"mimetype": media_type, "size": len(data)},
+            "info": {"mimetype": media_type, "size": len(data), **png_size(data)},
         },
     ]
+
+
+def png_size(data: bytes) -> dict[str, int]:
+    """Return the width and height of a PNG, and nothing for another format.
+
+    Without them, the mobile application of Tchap crops the preview to 4:3. Nearly all
+    the images of our pull requests are PNG files.
+    """
+    if not data.startswith(PNG_SIGNATURE):
+        return {}
+    width, height = struct.unpack(">II", data[16:24])
+    return {"w": width, "h": height}
 
 
 def notify_failure(*, repository: str, sha: str, reason: str) -> None:
