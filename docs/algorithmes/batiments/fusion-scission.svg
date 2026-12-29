@@ -79,7 +79,7 @@
 
   <!-- Étape 3 -->
   <circle class="numero" cx="47" cy="632" r="17"/><text class="numero-texte" x="47" y="638">3</text>
-  <text class="etape" x="76" y="639">On retrouve toujours ce qu'un bâtiment est devenu</text>
+  <text class="etape" x="76" y="639">On retrouve ce qu'un bâtiment est devenu</text>
   <g transform="translate(30 658)">
     <rect class="cadre" width="412" height="156" rx="4"/>
     <text class="texte fort" x="16" y="28">Après une fusion</text>
