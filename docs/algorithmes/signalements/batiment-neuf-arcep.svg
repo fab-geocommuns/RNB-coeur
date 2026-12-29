@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1294" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
   <title id="titre">Bâtiment neuf indiqué par un opérateur internet</title>
-  <desc id="desc">En janvier 2026, une personne de l'équipe RNB a lancé l'opération à la main, une seule fois, à partir d'un fichier de l'Arcep, le régulateur des télécoms. Chaque point du fichier indiquait un bâtiment neuf. S'il n'y avait, à 10 mètres ou moins, ni bâtiment du RNB ni signalement du même type, ouvert ou fermé, un signalement a été créé. Sinon rien n'a été créé. Un bâtiment démoli ou désactivé ne comptait pas. Ensuite, chaque nuit, une vérification automatique ferme ceux de ces signalements qui sont encore ouverts et qui ont maintenant un bâtiment du RNB à 10 mètres ou moins. Les autres restent ouverts et sont revérifiés la nuit suivante ; une personne peut aussi les fermer.</desc>
+  <desc id="desc">En janvier 2026, une personne de l'équipe RNB a lancé l'opération à la main, une seule fois, dans 7 départements, à partir d'un fichier de l'Arcep, le régulateur des télécoms. Chaque point du fichier indiquait un bâtiment neuf. S'il n'y avait, à 10 mètres ou moins, ni bâtiment du RNB ni signalement du même type, ouvert ou fermé, un signalement a été créé. Sinon rien n'a été créé. Un bâtiment démoli ou désactivé ne comptait pas. Ensuite, chaque nuit, une vérification automatique ferme ceux de ces signalements qui sont encore ouverts et qui ont maintenant un bâtiment du RNB à 10 mètres ou moins. Les autres restent ouverts et sont revérifiés la nuit suivante ; une personne peut aussi les fermer.</desc>
   <style>
     .fond { fill: #ffffff; }
     .titre { font-size: 30px; font-weight: bold; fill: #161616; }
@@ -51,7 +51,7 @@
   <text class="texte" x="460" y="241"><tspan class="fort">Le point</tspan> vient d'un fichier de l'Arcep, le</text>
   <text class="texte" x="460" y="265">régulateur des télécoms. L'équipe RNB a lancé</text>
   <text class="texte" x="460" y="289">l'opération à la main, <tspan class="fort">une seule fois,</tspan></text>
-  <text class="texte" x="460" y="313"><tspan class="fort">en janvier 2026.</tspan></text>
+  <text class="texte" x="460" y="313"><tspan class="fort">en janvier 2026,</tspan> dans 7 départements.</text>
   <text class="texte" x="460" y="344"><tspan class="fort">La question</tspan> : y a-t-il déjà, à 10 m ou moins,</text>
   <text class="texte" x="460" y="368">un bâtiment du RNB, ou un signalement du</text>
   <text class="texte" x="460" y="392">même type, ouvert ou fermé ?</text>
