@@ -4,7 +4,7 @@ Le RNB (Référentiel national des bâtiments) crée lui-même certains signalem
 
 ## Bâtiment neuf indiqué par un opérateur internet
 
-En janvier 2026, l'équipe RNB a lancé l'opération à la main, une seule fois, dans 7 départements (la Loire-Atlantique et les 6 de Provence-Alpes-Côte d'Azur), à partir d'un fichier de l'Arcep, le régulateur des télécoms : un signalement a été créé quand le RNB n'avait ni bâtiment ni signalement du même type à 10 m ou moins du point indiqué. Ensuite, chaque nuit, une vérification automatique ferme ceux de ces signalements qui sont encore ouverts et qui ont maintenant un bâtiment à 10 m ou moins.
+En janvier 2026, l'équipe RNB a lancé l'opération à la main, une seule fois, dans 7 départements (la Loire-Atlantique et les 6 de Provence-Alpes-Côte d'Azur), à partir d'un fichier qu'elle a préparé avec des données des opérateurs internet et de l'Arcep, le régulateur des télécoms : un signalement a été créé quand le RNB n'avait ni bâtiment ni signalement du même type à 10 m ou moins du point indiqué. Ensuite, chaque nuit, une vérification automatique ferme ceux de ces signalements qui sont encore ouverts et qui ont maintenant un bâtiment à 10 m ou moins.
 
 ![Schéma en 3 étapes : on regarde à 10 m autour du point de l'opérateur, on crée un signalement s'il n'y a ni bâtiment ni signalement du même type, puis chaque nuit on ferme ceux qui ont maintenant un bâtiment à 10 m ou moins](batiment-neuf-arcep.svg)
 

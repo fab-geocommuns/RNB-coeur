@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1294" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
   <title id="titre">Bâtiment neuf indiqué par un opérateur internet</title>
-  <desc id="desc">En janvier 2026, une personne de l'équipe RNB a lancé l'opération à la main, une seule fois, dans 7 départements, à partir d'un fichier de l'Arcep, le régulateur des télécoms. Chaque point du fichier indiquait un bâtiment neuf. S'il n'y avait, à 10 mètres ou moins, ni bâtiment du RNB ni signalement du même type, ouvert ou fermé, un signalement a été créé. Sinon rien n'a été créé. Un bâtiment démoli ou désactivé ne comptait pas. Ensuite, chaque nuit, une vérification automatique ferme ceux de ces signalements qui sont encore ouverts et qui ont maintenant un bâtiment du RNB à 10 mètres ou moins. Les autres restent ouverts et sont revérifiés la nuit suivante ; une personne peut aussi les fermer.</desc>
+  <desc id="desc">En janvier 2026, une personne de l'équipe RNB a lancé l'opération à la main, une seule fois, dans 7 départements, à partir d'un fichier préparé par l'équipe avec des données des opérateurs internet et de l'Arcep, le régulateur des télécoms. Chaque point du fichier indiquait un bâtiment neuf. S'il n'y avait, à 10 mètres ou moins, ni bâtiment du RNB ni signalement du même type, ouvert ou fermé, un signalement a été créé. Sinon rien n'a été créé. Un bâtiment démoli ou désactivé ne comptait pas. Ensuite, chaque nuit, une vérification automatique ferme ceux de ces signalements qui sont encore ouverts et qui ont maintenant un bâtiment du RNB à 10 mètres ou moins. Les autres restent ouverts et sont revérifiés la nuit suivante ; une personne peut aussi les fermer.</desc>
   <style>
     .fond { fill: #ffffff; }
     .titre { font-size: 30px; font-weight: bold; fill: #161616; }
@@ -48,15 +48,16 @@
     <text class="mesure-texte" x="256" y="106">10 m</text>
     <use href="#repere" x="230" y="115"/>
   </g>
-  <text class="texte" x="460" y="241"><tspan class="fort">Le point</tspan> vient d'un fichier de l'Arcep, le</text>
-  <text class="texte" x="460" y="265">régulateur des télécoms. L'équipe RNB a lancé</text>
-  <text class="texte" x="460" y="289">l'opération à la main, <tspan class="fort">une seule fois,</tspan></text>
-  <text class="texte" x="460" y="313"><tspan class="fort">en janvier 2026,</tspan> dans 7 départements.</text>
-  <text class="texte" x="460" y="344"><tspan class="fort">La question</tspan> : y a-t-il déjà, à 10 m ou moins,</text>
-  <text class="texte" x="460" y="368">un bâtiment du RNB, ou un signalement du</text>
-  <text class="texte" x="460" y="392">même type, ouvert ou fermé ?</text>
-  <text class="texte" x="460" y="423">Un bâtiment démoli ou désactivé (retiré</text>
-  <text class="texte" x="460" y="447">du RNB) ne compte pas.</text>
+  <text class="texte" x="460" y="232"><tspan class="fort">Le point</tspan> vient d'un fichier préparé par l'équipe</text>
+  <text class="texte" x="460" y="256">RNB avec des données des opérateurs et de</text>
+  <text class="texte" x="460" y="280">l'Arcep, le régulateur des télécoms. L'équipe a</text>
+  <text class="texte" x="460" y="304">lancé l'opération à la main, <tspan class="fort">une seule fois,</tspan></text>
+  <text class="texte" x="460" y="328"><tspan class="fort">en janvier 2026,</tspan> dans 7 départements.</text>
+  <text class="texte" x="460" y="356"><tspan class="fort">La question</tspan> : y a-t-il déjà, à 10 m ou moins,</text>
+  <text class="texte" x="460" y="380">un bâtiment du RNB, ou un signalement du</text>
+  <text class="texte" x="460" y="404">même type, ouvert ou fermé ?</text>
+  <text class="texte" x="460" y="432">Un bâtiment démoli ou désactivé (retiré</text>
+  <text class="texte" x="460" y="456">du RNB) ne compte pas.</text>
 
   <circle class="numero" cx="47" cy="499" r="17"/><text class="numero-texte" x="47" y="505">2</text>
   <text class="etape" x="76" y="506">On crée un signalement seulement s'il n'y a rien autour</text>
