@@ -11,14 +11,14 @@ https://docs.djangoproject.com/en/3.0/ref/settings/
 """
 
 import os
+from datetime import timedelta
 
-import sentry_sdk
 from django.utils.csp import CSP
 from kombu import Exchange, Queue
-from sentry_sdk.integrations.django import DjangoIntegration
 
 from app.mfa_enforcement import MFAEnforcement
 from app.schedule import get_celery_beat_schedule
+from app.sentry import init_sentry
 
 # Build paths inside the project like this: os.path.join(BASE_DIR, ...)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,6 +43,8 @@ ENVIRONMENT = os.environ["DJANGO_ENV"]  # This is mandatory
 HAS_SANDBOX = str(os.environ.get("HAS_SANDBOX", default="false")) == "true"
 SANDBOX_URL = os.environ.get("SANDBOX_URL", default=None)
 SANDBOX_SECRET_TOKEN = os.environ.get("SANDBOX_SECRET_TOKEN", default=None)
+# Shared with the RNB site: proves that X-Site-Client-IP comes from its relay.
+SITE_PROXY_SECRET = os.environ.get("SITE_PROXY_SECRET")
 
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOST").split(" ")  # type: ignore[union-attr]
 CSRF_TRUSTED_ORIGINS = os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS").split(" ")  # type: ignore[union-attr]
@@ -94,6 +96,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "rest_framework.authtoken",
+    "knox",
     "rest_framework_gis",
     "django.contrib.postgres",
     "corsheaders",
@@ -112,6 +115,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "batid.middlewares.SiteProxyClientIPMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.locale.LocaleMiddleware",
@@ -225,7 +229,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.TokenAuthentication"
+        "api_alpha.utils.authentication.RNBTokenAuthentication"
     ],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
@@ -247,6 +251,17 @@ REST_FRAMEWORK = {
     # (e.g. ADS buildings_operations) to avoid breaking API clients.
     # This format is deprecated and will be removed in DRF 3.20.
     "LIST_SERIALIZER_ERRORS_AS_DICT": False,
+}
+
+# Site sessions (one per login). API keys are the batid ApiKey model.
+REST_KNOX = {
+    # Closed after 30 days without an authenticated call
+    "TOKEN_TTL": timedelta(days=30),
+    "AUTO_REFRESH": True,
+    # Seconds: the expiry is written at most once an hour per session
+    "MIN_REFRESH_INTERVAL": 3600,
+    # Tells a session apart from an API key in the same Authorization header
+    "TOKEN_PREFIX": "session_",  # nosec B105: a public prefix, not a secret
 }
 
 if ENVIRONMENT in ("test", "development"):
@@ -387,26 +402,14 @@ TCHAP_NOTIFICATIONS = (
 
 sentry_dsn = os.environ.get("SENTRY_DSN", None)
 if sentry_dsn:
-    sentry_sdk.init(
-        dsn=sentry_dsn,
-        integrations=[
-            DjangoIntegration(),
-        ],
-        # Set traces_sample_rate to 1.0 to capture 100%
-        # of transactions for performance monitoring.
-        # We recommend adjusting this value in production.
-        traces_sample_rate=0.01,
-        # If you wish to associate users to errors (assuming you are using
-        # django.contrib.auth) you may enable sending PII data.
-        send_default_pii=True,
-        environment=os.environ.get("SENTRY_ENV"),
-    )
+    init_sentry(dsn=sentry_dsn, environment=os.environ.get("SENTRY_ENV"))
 
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "formatters": {
         "gunicorn_style": {
+            "class": "app.redaction.RedactingFormatter",
             "format": "[%(asctime)s] [%(process)d] [%(levelname)s] %(message)s",
             "datefmt": "%Y-%m-%d %H:%M:%S %z",
         },

@@ -4,10 +4,10 @@ from unittest.mock import patch
 from api_alpha.serializers.serializers import ListBuildingQuerySerializer
 from batid.list_bdg import filter_bdgs_by_address
 from batid.models import Address, Building, Organization, Plot, User, UserProfile
+from batid.tests.factories.users import create_api_key_for
 from batid.tests.helpers import create_bdg, create_grenoble
 from django.contrib.gis.geos import GEOSGeometry
 from django.db import connection
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 
@@ -609,8 +609,7 @@ class BuildingsEndpointsWithAuthTest(BuildingsEndpointsTest):
         profile.organization = org
         profile.save(update_fields=["organization"])
 
-        token = Token.objects.create(user=u)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + create_api_key_for(u))
 
     @patch.object(ListBuildingQuerySerializer, "validate", lambda self, data: data)
     def test_buildings_root(self):

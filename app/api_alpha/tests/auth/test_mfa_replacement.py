@@ -2,6 +2,7 @@ from datetime import timedelta
 from unittest import mock
 
 from batid.services.mfa import MFAChange, reset_mfa
+from batid.tests.factories.users import create_api_key_for
 from batid.tests.helpers import assert_notified, current_code, wrong_code
 from django.contrib.auth.models import User
 from django.core.cache import cache
@@ -11,7 +12,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
 from django_otp.plugins.otp_totp.models import TOTPDevice
-from rest_framework.authtoken.models import Token
+from knox.models import AuthToken
 from rest_framework.test import APITestCase
 
 from app.mfa_enforcement import MFAEnforcement
@@ -37,7 +38,8 @@ class MFAReplacementTest(APITestCase):
         backup_device = StaticDevice.objects.create(user=self.user, name="backup")
         for code in BACKUP_CODES:
             StaticToken.objects.create(device=backup_device, token=code)
-        self.token = Token.objects.create(user=self.user)
+        _, self.session_id = AuthToken.objects.create(user=self.user)
+        self.api_key = create_api_key_for(self.user)
 
     def post(self, path, *, otp=None, password=PASSWORD):
         body = {"username": "jdupont", "password": password}
@@ -66,19 +68,21 @@ class MFAReplacementTest(APITestCase):
         self.assertEqual(response.status_code, status_code)
         self.assertEqual(response.json()["error"], error)
 
-    def assert_token_works(self):
-        self.assertEqual(
-            self.client.get(
-                "/api/alpha/auth/users/me/tokens",
-                HTTP_AUTHORIZATION=f"Token {self.token.key}",
-            ).status_code,
-            200,
-        )
+    def assert_credentials_work(self):
+        """The session opened before the replacement and the API key still work."""
+        for credential in (self.session_id, self.api_key):
+            self.assertEqual(
+                self.client.get(
+                    "/api/alpha/auth/mfa/status/",
+                    HTTP_AUTHORIZATION=f"Token {credential}",
+                ).status_code,
+                200,
+            )
 
     def assert_replaced(self, response):
         """The confirmation answered 200 with 10 new backup codes only; the pending
-        app is now the only app, the old backup codes are gone and the API token
-        is unchanged and still works."""
+        app is now the only app, the old backup codes are gone, and the session and
+        the API key still work."""
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(set(body), {"backup_codes"})
@@ -87,8 +91,7 @@ class MFAReplacementTest(APITestCase):
         new_app = TOTPDevice.objects.get(user=self.user)
         self.assertNotEqual(new_app.pk, self.app.pk)
         self.assertTrue(new_app.confirmed)
-        self.assertEqual(Token.objects.get(user=self.user).key, self.token.key)
-        self.assert_token_works()
+        self.assert_credentials_work()
 
     def test_replace_with_app_code(self):
         """Replace setup with the current code of the app, then confirm with the
@@ -155,7 +158,8 @@ class MFAReplacementTest(APITestCase):
 
     def test_regenerate_with_app_code(self):
         """Regeneration with the current app code: 200 with 10 new backup codes only;
-        the old ones are gone, the app is unchanged and the API token still works."""
+        the old ones are gone, the app is unchanged, and the session and the API key still work.
+        """
         response = self.post(BACKUP_CODES_PATH, otp=current_code(self.app))
 
         self.assertEqual(response.status_code, 200)
@@ -164,7 +168,7 @@ class MFAReplacementTest(APITestCase):
         self.assertEqual(len(set(codes)), 10)
         self.assertEqual(self.backup_codes(), set(codes))
         self.assertEqual(list(TOTPDevice.objects.filter(user=self.user)), [self.app])
-        self.assert_token_works()
+        self.assert_credentials_work()
 
     def test_regenerate_wrong_code(self):
         """Regeneration with a wrong app code: 401 mfa_invalid, one throttling
@@ -369,13 +373,13 @@ class MFAReplacementTest(APITestCase):
 
     def test_old_app_stays_active_until_confirmation(self):
         """Replacement started with a backup code: /login/ with the current code of
-        the old app answers 200 with the token."""
+        the old app answers 200 with a session id."""
         self.post(REPLACE_SETUP, otp=BACKUP_CODES[0])
 
         response = self.login(current_code(self.app))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["token"], self.token.key)
+        self.assertTrue(response.json()["token"].startswith("session_"))
 
     def test_old_app_code_does_not_confirm(self):
         """Replacement started with a backup code, confirm with the current code of

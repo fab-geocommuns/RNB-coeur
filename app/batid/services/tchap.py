@@ -35,8 +35,8 @@ def notify_tech(
 ) -> None:
     """
     Send a message to the tech team Tchap room: a bold title prefixed by the level
-    dot, one "label : value" line per detail (Code values as inline code), and an
-    optional error block.
+    dot and "RNB" (BAN shares the room), one "label : value" line per detail (Code
+    values as inline code), and an optional error block.
 
     Tchap is a Matrix server, so we use the Matrix client API directly:
     https://spec.matrix.org/latest/client-server-api/#put_matrixclientv3roomsroomidsendeventtypetxnid
@@ -143,10 +143,9 @@ def _render(
     if error and len(error) > ERROR_MAX_LENGTH:
         error = error[: ERROR_MAX_LENGTH - 1] + "…"
 
-    text_lines = [f"{level.value} {title}"] + [
-        f"{label} : {value}" for label, value in details
-    ]
-    html_lines = [f"<b>{level.value} {escape(title)}</b>"] + [
+    headline = f"{level.value} RNB · {title}"
+    text_lines = [headline] + [f"{label} : {value}" for label, value in details]
+    html_lines = [f"<b>{escape(headline)}</b>"] + [
         (
             f"{escape(label)} : <code>{escape(value)}</code>"
             if isinstance(value, Code)
