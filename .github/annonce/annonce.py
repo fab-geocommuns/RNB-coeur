@@ -104,8 +104,8 @@ def announce(*, repository: str, sha: str, dry_run: bool = False) -> str:
         room_id=setting("TCHAP_ANNONCES_ROOM_ID"),
         transaction_id=f"annonce-{pull_request.reference}",
         content={
-            "body": announcement,
-            "formatted_body": f"<b>{escape(title)}</b><br>{escape(text)}",
+            "body": f"{title}\n\n{text}",
+            "formatted_body": f"<b>{escape(title)}</b><br><br>{escape(text)}",
             PULL_REQUEST_FIELD: pull_request.reference,
         },
     )

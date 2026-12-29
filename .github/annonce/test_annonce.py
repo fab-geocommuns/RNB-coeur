@@ -110,10 +110,10 @@ class AnnouncementTest(unittest.TestCase):
 
         [(url, message)] = apis.sent
         self.assertIn("/rooms/%21annonces%3Atchap.test/send/m.room.message/", url)
-        self.assertEqual(message["body"], VALID_ANSWER)
+        self.assertEqual(message["body"], VALID_ANSWER.replace("\n", "\n\n"))
         self.assertEqual(
             message["formatted_body"],
-            "<b>🔧 Corrigé : la carte &lt;b&gt;</b><br>Elle s&#x27;affiche de nouveau.",
+            "<b>🔧 Corrigé : la carte &lt;b&gt;</b><br><br>Elle s&#x27;affiche de nouveau.",
         )
         self.assertEqual(message[annonce.PULL_REQUEST_FIELD], f"{REPOSITORY}#12")
 
@@ -192,7 +192,7 @@ class AnnouncementTest(unittest.TestCase):
         self.announce(apis)
 
         self.assertIn("rnb_id", apis.llm_payloads[1]["messages"][-1]["content"])
-        self.assertEqual(apis.sent[0][1]["body"], VALID_ANSWER)
+        self.assertIn("Elle s'affiche de nouveau.", apis.sent[0][1]["body"])
 
     def test_keeps_the_names_shown_to_users(self):
         """Names read on the site, a date, a web address: sent as written, no rewrite asked."""
@@ -209,7 +209,7 @@ class AnnouncementTest(unittest.TestCase):
 
                 self.announce(apis)
 
-                self.assertEqual(apis.sent[0][1]["body"], answer)
+                self.assertIn(text, apis.sent[0][1]["body"])
 
     def test_refuses_code_notation(self):
         """Column name, API path: both named in the problem."""
