@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1370" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="titre">Annuler une modification</title>
+  <desc id="desc">Seuls quelques membres autorisés de l'équipe du RNB peuvent annuler : une seule modification depuis la page d'historique du bâtiment, avec un commentaire obligatoire, ou toutes celles d'une personne sur une période, de la plus récente à la plus ancienne. Annuler une création désactive l'identifiant. Annuler une modification remet la version précédente. Annuler une désactivation réactive l'identifiant. Annuler une fusion réactive les anciens et désactive le nouveau. Annuler une division réactive l'ancien et désactive les morceaux. C'est refusé si une modification plus récente n'est pas encore annulée, sur ce bâtiment ou sur ceux qui en sont nés, si elle est déjà annulée, ou si c'est elle-même une annulation, réactivation comprise. Dans un lot, celles qui sont bloquées restent telles quelles et sont comptées, les autres sont annulées. L'annulation s'ajoute à l'historique, rien n'est effacé. Les validations retirées par une modification ne reviennent pas quand on l'annule.</desc>
+  <style>
+    .fond { fill: #ffffff; }
+    .titre { font-size: 30px; font-weight: bold; fill: #161616; }
+    .resume { font-size: 19px; fill: #3a3a3a; }
+    .etape { font-size: 21px; font-weight: bold; fill: #161616; }
+    .texte { font-size: 17px; fill: #3a3a3a; }
+    .note { font-size: 16px; fill: #3a3a3a; }
+    .fort { font-weight: bold; fill: #161616; }
+    .nom { font-size: 16px; font-weight: bold; fill: #161616; text-anchor: middle; }
+    .cadre { fill: #ffffff; stroke: #cecece; stroke-width: 1.5; }
+    .carte { fill: #f6f6f6; stroke: #cecece; stroke-width: 1; }
+    .batiment { fill: #cacafb; stroke: #000091; stroke-width: 2; }
+    .desactive { fill: #eeeeee; stroke: #666666; stroke-width: 2; }
+    .croix { stroke: #666666; stroke-width: 2; }
+    .numero { fill: #000091; }
+    .numero-texte { font-size: 18px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+    .fleche { fill: none; stroke: #666666; stroke-width: 2; }
+    .oui { fill: #e3fdeb; stroke: #18753c; stroke-width: 1.5; }
+    .oui-texte { font-size: 16px; font-weight: bold; fill: #18753c; text-anchor: middle; }
+    .refus { fill: #ffe9e9; stroke: #ce0500; stroke-width: 1.5; }
+    .refus-texte { font-size: 16px; font-weight: bold; fill: #ce0500; text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="pointe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#666666"/></marker>
+    <g id="ancien"><rect class="desactive" width="36" height="36"/><path class="croix" d="M0 0 L36 36 M36 0 L0 36"/></g>
+  </defs>
+
+  <rect class="fond" width="900" height="1370"/>
+
+  <text class="titre" x="30" y="50">Annuler une modification</text>
+  <text class="resume" x="30" y="84">Une erreur dans le RNB ? On peut revenir en arrière, sans effacer l'historique.</text>
+
+  <!-- Étape 1 -->
+  <circle class="numero" cx="47" cy="126" r="17"/><text class="numero-texte" x="47" y="132">1</text>
+  <text class="etape" x="76" y="133">Quelques membres autorisés de l'équipe du RNB peuvent annuler</text>
+  <g transform="translate(30 154)">
+    <rect class="cadre" width="412" height="92" rx="4"/>
+    <text class="texte fort" x="16" y="28">Une seule modification</text>
+    <text class="note" x="16" y="54">depuis la page d'historique du bâtiment,</text>
+    <text class="note" x="16" y="76">avec un commentaire obligatoire.</text>
+  </g>
+  <g transform="translate(458 154)">
+    <rect class="cadre" width="412" height="92" rx="4"/>
+    <text class="texte fort" x="16" y="28">Ou toutes celles d'une personne</text>
+    <text class="note" x="16" y="54">sur une période choisie, de la plus récente</text>
+    <text class="note" x="16" y="76">à la plus ancienne.</text>
+  </g>
+
+  <!-- Étape 2 -->
+  <circle class="numero" cx="47" cy="288" r="17"/><text class="numero-texte" x="47" y="294">2</text>
+  <text class="etape" x="76" y="295">Le bâtiment redevient comme avant</text>
+  <text class="texte fort" x="30" y="330">On annule...</text>
+  <text class="texte fort" x="250" y="330">Avant l'annulation</text>
+  <text class="texte fort" x="455" y="330">Après l'annulation</text>
+
+  <g transform="translate(30 342)">
+    <text class="texte fort" x="0" y="30">Une création</text>
+    <text class="note" x="0" y="53">Identifiant désactivé</text>
+    <rect class="carte" x="220" width="170" height="72" rx="4"/>
+    <rect class="batiment" x="273" y="15" width="64" height="42"/><text class="nom" x="305" y="42">AAAA</text>
+    <path class="fleche" d="M394 36 H421" marker-end="url(#pointe)"/>
+    <rect class="carte" x="425" width="285" height="72" rx="4"/>
+    <use href="#ancien" x="440" y="18"/><text class="note fort" x="484" y="33">AAAA</text><text class="note" x="484" y="53">désactivé</text>
+    <rect class="oui" x="724" y="19" width="116" height="34" rx="17"/><text class="oui-texte" x="782" y="42">✓ Annulé</text>
+  </g>
+  <g transform="translate(30 422)">
+    <text class="texte fort" x="0" y="30">Une modification</text>
+    <text class="note" x="0" y="53">Version précédente remise</text>
+    <rect class="carte" x="220" width="170" height="72" rx="4"/>
+    <path class="batiment" d="M255 11 H319 V31 H355 V61 H255 z"/><text class="nom" x="296" y="48">AAAA</text>
+    <path class="fleche" d="M394 36 H421" marker-end="url(#pointe)"/>
+    <rect class="carte" x="425" width="285" height="72" rx="4"/>
+    <rect class="batiment" x="440" y="11" width="64" height="50"/><text class="nom" x="472" y="42">AAAA</text>
+    <rect class="oui" x="724" y="19" width="116" height="34" rx="17"/><text class="oui-texte" x="782" y="42">✓ Annulé</text>
+  </g>
+  <g transform="translate(30 502)">
+    <text class="texte fort" x="0" y="30">Une désactivation</text>
+    <text class="note" x="0" y="53">Identifiant réactivé</text>
+    <rect class="carte" x="220" width="170" height="72" rx="4"/>
+    <use href="#ancien" x="246" y="18"/><text class="note fort" x="290" y="33">AAAA</text><text class="note" x="290" y="53">désactivé</text>
+    <path class="fleche" d="M394 36 H421" marker-end="url(#pointe)"/>
+    <rect class="carte" x="425" width="285" height="72" rx="4"/>
+    <rect class="batiment" x="440" y="15" width="64" height="42"/><text class="nom" x="472" y="42">AAAA</text>
+    <rect class="oui" x="724" y="19" width="116" height="34" rx="17"/><text class="oui-texte" x="782" y="42">✓ Annulé</text>
+  </g>
+  <g transform="translate(30 582)">
+    <text class="texte fort" x="0" y="20">Une fusion</text>
+    <text class="note" x="0" y="43">Anciens réactivés,</text>
+    <text class="note" x="0" y="63">nouveau désactivé</text>
+    <rect class="carte" x="220" width="170" height="72" rx="4"/>
+    <rect class="batiment" x="241" y="15" width="128" height="42"/><text class="nom" x="305" y="42">CCCC</text>
+    <path class="fleche" d="M394 36 H421" marker-end="url(#pointe)"/>
+    <rect class="carte" x="425" width="285" height="72" rx="4"/>
+    <rect class="batiment" x="440" y="15" width="64" height="42"/><text class="nom" x="472" y="42">AAAA</text>
+    <rect class="batiment" x="504" y="15" width="64" height="42"/><text class="nom" x="536" y="42">BBBB</text>
+    <use href="#ancien" x="584" y="18"/><text class="note fort" x="628" y="33">CCCC</text><text class="note" x="628" y="53">désactivé</text>
+    <rect class="oui" x="724" y="19" width="116" height="34" rx="17"/><text class="oui-texte" x="782" y="42">✓ Annulé</text>
+  </g>
+  <g transform="translate(30 662)">
+    <text class="texte fort" x="0" y="20">Une division</text>
+    <text class="note" x="0" y="43">Ancien réactivé,</text>
+    <text class="note" x="0" y="63">morceaux désactivés</text>
+    <rect class="carte" x="220" width="170" height="72" rx="4"/>
+    <rect class="batiment" x="241" y="15" width="64" height="42"/><text class="nom" x="273" y="42">BBBB</text>
+    <rect class="batiment" x="305" y="15" width="64" height="42"/><text class="nom" x="337" y="42">CCCC</text>
+    <path class="fleche" d="M394 36 H421" marker-end="url(#pointe)"/>
+    <rect class="carte" x="425" width="285" height="72" rx="4"/>
+    <rect class="batiment" x="434" y="15" width="64" height="42"/><text class="nom" x="466" y="42">AAAA</text>
+    <use href="#ancien" x="510" y="18"/><use href="#ancien" x="550" y="18"/>
+    <text class="note fort" x="594" y="33">BBBB, CCCC</text><text class="note" x="594" y="53">désactivés</text>
+    <rect class="oui" x="724" y="19" width="116" height="34" rx="17"/><text class="oui-texte" x="782" y="42">✓ Annulé</text>
+  </g>
+
+  <!-- Étape 3 -->
+  <circle class="numero" cx="47" cy="778" r="17"/><text class="numero-texte" x="47" y="784">3</text>
+  <text class="etape" x="76" y="785">On annule toujours la plus récente d'abord</text>
+  <g transform="translate(30 804)">
+    <rect class="carte" width="840" height="124" rx="4"/>
+    <path class="fleche" d="M40 30 H800" marker-end="url(#pointe)"/>
+    <circle class="numero" cx="220" cy="30" r="8"/><circle class="numero" cx="600" cy="30" r="8"/>
+    <text class="nom" x="220" y="64">Lundi : contour modifié</text>
+    <rect class="refus" x="100" y="78" width="240" height="34" rx="17"/><text class="refus-texte" x="220" y="101">✕ Refusé pour l'instant</text>
+    <text class="nom" x="600" y="64">Mardi : adresse ajoutée</text>
+    <rect class="oui" x="480" y="78" width="240" height="34" rx="17"/><text class="oui-texte" x="600" y="101">✓ Possible tout de suite</text>
+  </g>
+  <text class="texte" x="30" y="956">Une modification plus récente bloque l'annulation tant qu'elle n'est pas annulée,</text>
+  <text class="texte" x="30" y="979">sur ce bâtiment ou sur ceux nés de sa fusion ou de sa division.</text>
+  <rect class="refus" x="30" y="997" width="130" height="34" rx="17"/><text class="refus-texte" x="95" y="1020">✕ Refusé</text>
+  <text class="texte" x="178" y="1009">Même refus si la modification a déjà été annulée, ou si c'est une annulation.</text>
+  <text class="texte" x="178" y="1032">Réactiver un bâtiment compte comme une annulation : on ne l'annule pas.</text>
+  <text class="texte" x="30" y="1066">Quand on annule toutes celles d'une personne, celles qui sont bloquées restent</text>
+  <text class="texte" x="30" y="1089">telles quelles, et leur nombre est indiqué. Les autres sont annulées.</text>
+
+  <!-- Étape 4 -->
+  <circle class="numero" cx="47" cy="1130" r="17"/><text class="numero-texte" x="47" y="1136">4</text>
+  <text class="etape" x="76" y="1137">L'annulation laisse une trace</text>
+  <g transform="translate(30 1156)">
+    <rect class="carte" width="400" height="128" rx="4"/>
+    <text class="note fort" x="16" y="28">Historique du bâtiment AAAA</text>
+    <text class="note" x="16" y="58">Lundi : création</text>
+    <text class="note" x="16" y="82">Mardi : modification</text>
+    <text class="note fort" x="16" y="106">Mercredi : annulation de la modification</text>
+  </g>
+  <text class="texte" x="460" y="1180">L'annulation s'ajoute à l'historique,</text>
+  <text class="texte" x="460" y="1203">rien n'est effacé.</text>
+  <text class="texte" x="460" y="1238">Les validations retirées par une</text>
+  <text class="texte" x="460" y="1261">modification ne reviennent pas</text>
+  <text class="texte" x="460" y="1284">quand on l'annule.</text>
+
+  <!-- Légende -->
+  <path d="M30 1312 H870" stroke="#dddddd"/>
+  <g transform="translate(30 1344)">
+    <rect class="batiment" x="1" y="-16" width="24" height="24"/><text class="note" x="34" y="2">Bâtiment du RNB</text>
+    <use href="#ancien" transform="translate(232 -16) scale(0.667)"/><text class="note" x="265" y="2">Identifiant désactivé : il n'est plus utilisé</text>
+  </g>
+</svg>

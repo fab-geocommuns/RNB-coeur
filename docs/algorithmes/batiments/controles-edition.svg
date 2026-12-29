@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1400" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="titre">Contrôles quand on crée ou modifie un bâtiment</title>
+  <desc id="desc">Ces contrôles s'appliquent à une création, à un nouveau contour et à chaque morceau d'un bâtiment divisé, et personne ne peut passer outre. Le contour doit être valide et la surface aller de 5 à 500 000 m², bornes comprises. Pour une modification, le nouveau contour touche l'ancien ou en est à moins de 20 mètres, moins de 100 mètres pour un morceau d'un bâtiment divisé. C'est refusé si plus de 80 % du nouveau est recouvert par un bâtiment existant, ou si plus de 80 % d'un existant est recouvert par le nouveau. Exactement 80 % est accepté. Un bâtiment démoli ou désactivé ne compte pas. Si un contrôle échoue, rien n'est enregistré et le message donne la raison, avec les bâtiments en conflit pour un chevauchement. Si le statut, les adresses ou le contour changent, les validations d'avant sont retirées ; seule reste celle de l'auteur, s'il valide en même temps. Une fusion ne passe pas par ces contrôles.</desc>
+  <style>
+    .fond { fill: #ffffff; }
+    .titre { font-size: 30px; font-weight: bold; fill: #161616; }
+    .resume { font-size: 19px; fill: #3a3a3a; }
+    .etape { font-size: 21px; font-weight: bold; fill: #161616; }
+    .texte { font-size: 17px; fill: #3a3a3a; }
+    .note { font-size: 16px; fill: #3a3a3a; }
+    .fort { font-weight: bold; fill: #161616; }
+    .cadre { fill: #ffffff; stroke: #cecece; stroke-width: 1.5; }
+    .carte { fill: #f6f6f6; stroke: #cecece; stroke-width: 1; }
+    .batiment { fill: #cacafb; stroke: #000091; stroke-width: 2; }
+    .propose { fill: #ffffff; stroke: #000091; stroke-width: 2; stroke-dasharray: 6 4; }
+    .propose-bord { fill: none; stroke: #000091; stroke-width: 2; stroke-dasharray: 6 4; }
+    .commun { fill: #000091; fill-opacity: 0.35; }
+    .mesure { stroke: #b34000; stroke-width: 2; }
+    .mesure-texte { font-size: 16px; font-weight: bold; fill: #b34000; text-anchor: middle; }
+    .numero { fill: #000091; }
+    .numero-texte { font-size: 18px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+    .fleche { fill: none; stroke: #666666; stroke-width: 2; }
+    .oui { fill: #e3fdeb; stroke: #18753c; stroke-width: 1.5; }
+    .oui-texte { font-size: 16px; font-weight: bold; fill: #18753c; text-anchor: middle; }
+    .neutre { fill: #eeeeee; stroke: #666666; stroke-width: 1.5; }
+    .neutre-texte { font-size: 16px; font-weight: bold; fill: #3a3a3a; text-anchor: middle; }
+    .refus { fill: #ffe9e9; stroke: #ce0500; stroke-width: 1.5; }
+    .refus-texte { font-size: 16px; font-weight: bold; fill: #ce0500; text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="pointe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#666666"/></marker>
+  </defs>
+
+  <rect class="fond" width="900" height="1400"/>
+
+  <text class="titre" x="30" y="50">Contrôles quand on crée ou modifie un bâtiment</text>
+  <text class="resume" x="30" y="84">Ils s'appliquent à une création, à un nouveau contour et à chaque morceau</text>
+  <text class="resume" x="30" y="109">d'un bâtiment divisé. Personne ne peut passer outre. Une fusion n'y est pas soumise.</text>
+
+  <!-- Étape 1 -->
+  <circle class="numero" cx="47" cy="148" r="17"/><text class="numero-texte" x="47" y="154">1</text>
+  <text class="etape" x="76" y="155">Le contour est valide, et la surface va de 5 à 500 000 m²</text>
+  <g transform="translate(30 172)">
+    <rect class="cadre" width="270" height="202" rx="4"/>
+    <text class="texte fort" x="16" y="28">Contour qui se croise</text>
+    <rect class="carte" x="16" y="40" width="238" height="110"/>
+    <path class="propose" d="M90 58 L180 132 V58 L90 132 z"/>
+    <rect class="refus" x="16" y="158" width="238" height="34" rx="17"/><text class="refus-texte" x="135" y="181">✕ Refusé</text>
+  </g>
+  <g transform="translate(315 172)">
+    <rect class="cadre" width="270" height="202" rx="4"/>
+    <text class="texte fort" x="16" y="28">4 m²</text>
+    <rect class="carte" x="16" y="40" width="238" height="110"/>
+    <rect class="propose" x="125" y="85" width="20" height="20"/>
+    <rect class="refus" x="16" y="158" width="238" height="34" rx="17"/><text class="refus-texte" x="135" y="181">✕ Refusé</text>
+  </g>
+  <g transform="translate(600 172)">
+    <rect class="cadre" width="270" height="202" rx="4"/>
+    <text class="texte fort" x="16" y="28">90 m²</text>
+    <rect class="carte" x="16" y="40" width="238" height="110"/>
+    <rect class="propose" x="85" y="50" width="100" height="90"/>
+    <rect class="oui" x="16" y="158" width="238" height="34" rx="17"/><text class="oui-texte" x="135" y="181">✓ Accepté</text>
+  </g>
+  <text class="texte" x="30" y="400">5 m² tout juste et 500 000 m² tout juste sont acceptés.</text>
+
+  <!-- Étape 2 -->
+  <circle class="numero" cx="47" cy="440" r="17"/><text class="numero-texte" x="47" y="446">2</text>
+  <text class="etape" x="76" y="447">Pour une modification, le bâtiment reste à peu près à sa place</text>
+  <g transform="translate(30 464)">
+    <rect class="cadre" width="270" height="202" rx="4"/>
+    <text class="texte fort" x="16" y="28">À 15 m de l'ancien</text>
+    <rect class="carte" x="16" y="40" width="238" height="110"/>
+    <rect class="batiment" x="58" y="68" width="54" height="60"/>
+    <rect class="propose" x="157" y="68" width="54" height="60"/>
+    <path class="mesure" d="M113 98 H156"/><path class="mesure" d="M114 91 V105 M155 91 V105"/>
+    <text class="mesure-texte" x="134.5" y="62">15 m</text>
+    <rect class="oui" x="16" y="158" width="238" height="34" rx="17"/><text class="oui-texte" x="135" y="181">✓ Accepté</text>
+  </g>
+  <g transform="translate(315 464)">
+    <rect class="cadre" width="270" height="202" rx="4"/>
+    <text class="texte fort" x="16" y="28">À 25 m de l'ancien</text>
+    <rect class="carte" x="16" y="40" width="238" height="110"/>
+    <rect class="batiment" x="43" y="68" width="54" height="60"/>
+    <rect class="propose" x="172" y="68" width="54" height="60"/>
+    <path class="mesure" d="M98 98 H171"/><path class="mesure" d="M99 91 V105 M170 91 V105"/>
+    <text class="mesure-texte" x="134.5" y="62">25 m</text>
+    <rect class="refus" x="16" y="158" width="238" height="34" rx="17"/><text class="refus-texte" x="135" y="181">✕ Refusé</text>
+  </g>
+  <text class="texte" x="606" y="488">Le nouveau contour touche</text>
+  <text class="texte" x="606" y="511">l'ancien, ou en est à</text>
+  <text class="texte fort" x="606" y="534">moins de 20 m.</text>
+  <text class="texte" x="606" y="557">20 m tout juste est refusé.</text>
+  <text class="texte" x="606" y="589">Pour un morceau d'un</text>
+  <text class="texte" x="606" y="612">bâtiment divisé, c'est</text>
+  <text class="texte" x="606" y="635"><tspan class="fort">moins de 100 m</tspan> du bâtiment</text>
+  <text class="texte" x="606" y="658">d'origine.</text>
+
+  <!-- Étape 3 -->
+  <circle class="numero" cx="47" cy="706" r="17"/><text class="numero-texte" x="47" y="712">3</text>
+  <text class="etape" x="76" y="713">Pas plus de 80 % de recouvrement avec un bâtiment existant</text>
+  <g transform="translate(30 730)">
+    <rect class="cadre" width="270" height="234" rx="4"/>
+    <text class="texte fort" x="16" y="28">90 % du nouveau</text>
+    <text class="note" x="16" y="50">est recouvert par un existant</text>
+    <rect class="carte" x="16" y="62" width="238" height="120"/>
+    <rect class="propose" x="136" y="97" width="60" height="50"/>
+    <rect class="batiment" x="60" y="74" width="130" height="96"/>
+    <rect class="commun" x="136" y="97" width="54" height="50"/>
+    <rect class="propose-bord" x="136" y="97" width="60" height="50"/>
+    <rect class="refus" x="16" y="190" width="238" height="34" rx="17"/><text class="refus-texte" x="135" y="213">✕ Refusé</text>
+  </g>
+  <g transform="translate(315 730)">
+    <rect class="cadre" width="270" height="234" rx="4"/>
+    <text class="texte fort" x="16" y="28">90 % d'un existant</text>
+    <text class="note" x="16" y="50">est recouvert par le nouveau</text>
+    <rect class="carte" x="16" y="62" width="238" height="120"/>
+    <rect class="propose" x="60" y="74" width="130" height="96"/>
+    <rect class="batiment" x="136" y="97" width="60" height="50"/>
+    <rect class="commun" x="136" y="97" width="54" height="50"/>
+    <rect class="propose-bord" x="60" y="74" width="130" height="96"/>
+    <rect class="refus" x="16" y="190" width="238" height="34" rx="17"/><text class="refus-texte" x="135" y="213">✕ Refusé</text>
+  </g>
+  <g transform="translate(600 730)">
+    <rect class="cadre" width="270" height="234" rx="4"/>
+    <text class="texte fort" x="16" y="28">50 % de chacun</text>
+    <text class="note" x="16" y="50">est recouvert par l'autre</text>
+    <rect class="carte" x="16" y="62" width="238" height="120"/>
+    <rect class="propose" x="110" y="80" width="100" height="84"/>
+    <rect class="batiment" x="60" y="80" width="100" height="84"/>
+    <rect class="commun" x="110" y="80" width="50" height="84"/>
+    <rect class="propose-bord" x="110" y="80" width="100" height="84"/>
+    <rect class="oui" x="16" y="190" width="238" height="34" rx="17"/><text class="oui-texte" x="135" y="213">✓ Accepté</text>
+  </g>
+  <text class="texte" x="30" y="990">Dépasser 80 % dans un seul sens suffit pour refuser. 80 % tout juste est accepté.</text>
+  <text class="texte" x="30" y="1013">Un bâtiment existant démoli ou désactivé ne compte pas.</text>
+
+  <!-- Étape 4 -->
+  <circle class="numero" cx="47" cy="1052" r="17"/><text class="numero-texte" x="47" y="1058">4</text>
+  <text class="etape" x="76" y="1059">Le résultat</text>
+  <rect class="oui" x="30" y="1076" width="190" height="34" rx="17"/><text class="oui-texte" x="125" y="1099">✓ Enregistré</text>
+  <text class="texte" x="240" y="1099">Tous les contrôles sont passés.</text>
+  <rect class="refus" x="30" y="1124" width="190" height="34" rx="17"/><text class="refus-texte" x="125" y="1147">✕ Refusé</text>
+  <text class="texte" x="240" y="1135">Un contrôle échoue : rien n'est enregistré. Le message donne la raison</text>
+  <text class="texte" x="240" y="1158">et, pour un recouvrement, les bâtiments en conflit.</text>
+
+  <!-- Étape 5 -->
+  <circle class="numero" cx="47" cy="1200" r="17"/><text class="numero-texte" x="47" y="1206">5</text>
+  <text class="etape" x="76" y="1207">Après un changement, les validations repartent de zéro</text>
+  <text class="texte" x="30" y="1236">Valider un bâtiment, c'est confirmer que ses informations sont justes.</text>
+  <g transform="translate(30 1252)">
+    <rect class="carte" width="210" height="82" rx="4"/>
+    <rect class="batiment" x="14" y="20" width="42" height="42"/>
+    <text class="note fort" x="70" y="26">Avant</text>
+    <rect class="oui" x="66" y="36" width="134" height="32" rx="16"/><text class="oui-texte" x="133" y="58">✓ 2 validations</text>
+    <path class="fleche" d="M216 41 H250" marker-end="url(#pointe)"/>
+    <g transform="translate(256 0)">
+      <rect class="carte" width="210" height="82" rx="4"/>
+      <rect class="batiment" x="14" y="20" width="42" height="42"/>
+      <text class="note fort" x="70" y="26">Après</text>
+      <rect class="neutre" x="66" y="36" width="134" height="32" rx="16"/><text class="neutre-texte" x="133" y="58">0 validation</text>
+    </g>
+  </g>
+  <text class="note" x="514" y="1271">Si le statut (construit, démoli...), les adresses</text>
+  <text class="note" x="514" y="1292">ou le contour changent, on retire les</text>
+  <text class="note" x="514" y="1313">validations, sauf celle que l'auteur du</text>
+  <text class="note" x="514" y="1334">changement donne en même temps.</text>
+
+  <!-- Légende -->
+  <path d="M30 1356 H870" stroke="#dddddd"/>
+  <g transform="translate(30 1382)">
+    <rect class="batiment" x="1" y="-16" width="24" height="24"/><text class="note" x="34" y="2">Bâtiment du RNB</text>
+    <rect class="propose" x="232" y="-16" width="24" height="24"/><text class="note" x="265" y="2">Contour proposé</text>
+    <rect class="batiment" x="463" y="-16" width="24" height="24"/><rect class="commun" x="463" y="-16" width="24" height="24"/><text class="note" x="495" y="2">Partie commune</text>
+  </g>
+</svg>

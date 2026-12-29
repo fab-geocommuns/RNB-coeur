@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1250" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="titre">Fusionner ou diviser des bâtiments</title>
+  <desc id="desc">Fusionner : deux bâtiments qui se touchent, AAAA et BBBB, deviennent un seul bâtiment avec un nouvel identifiant, CCCC. Les deux anciens identifiants sont désactivés. Diviser : le bâtiment AAAA devient BBBB et CCCC. L'ancien identifiant est désactivé, chaque morceau reçoit un nouvel identifiant et est contrôlé : de 5 à 500 000 m², à moins de 100 m de l'ancien bâtiment, et 80 % ou moins en commun avec un bâtiment existant. Un ancien identifiant n'est jamais effacé : on retrouve ce qu'il est devenu. Les nouveaux bâtiments n'ont encore aucune validation. C'est refusé, et rien ne change, si un identifiant est déjà désactivé, si un bâtiment à fusionner n'a pas de contour, s'il y a moins de deux bâtiments, si les contours à fusionner ne se touchent pas, ou si un seul morceau échoue aux contrôles.</desc>
+  <style>
+    .fond { fill: #ffffff; }
+    .titre { font-size: 30px; font-weight: bold; fill: #161616; }
+    .resume { font-size: 19px; fill: #3a3a3a; }
+    .etape { font-size: 21px; font-weight: bold; fill: #161616; }
+    .texte { font-size: 17px; fill: #3a3a3a; }
+    .note { font-size: 16px; fill: #3a3a3a; }
+    .fort { font-weight: bold; fill: #161616; }
+    .nom { font-size: 16px; font-weight: bold; fill: #161616; text-anchor: middle; }
+    .cadre { fill: #ffffff; stroke: #cecece; stroke-width: 1.5; }
+    .carte { fill: #f6f6f6; stroke: #cecece; stroke-width: 1; }
+    .batiment { fill: #cacafb; stroke: #000091; stroke-width: 2; }
+    .propose { fill: #ffffff; stroke: #000091; stroke-width: 2; stroke-dasharray: 6 4; }
+    .desactive { fill: #eeeeee; stroke: #666666; stroke-width: 2; }
+    .croix { stroke: #666666; stroke-width: 2; }
+    .numero { fill: #000091; }
+    .numero-texte { font-size: 18px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+    .fleche { fill: none; stroke: #666666; stroke-width: 2; }
+    .refus { fill: #ffe9e9; stroke: #ce0500; stroke-width: 1.5; }
+    .refus-texte { font-size: 16px; font-weight: bold; fill: #ce0500; text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="pointe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#666666"/></marker>
+    <g id="ancien"><rect class="desactive" width="40" height="40"/><path class="croix" d="M0 0 L40 40 M40 0 L0 40"/></g>
+  </defs>
+
+  <rect class="fond" width="900" height="1250"/>
+
+  <text class="titre" x="30" y="50">Fusionner ou diviser des bâtiments</text>
+  <text class="resume" x="30" y="84">Le RNB a deux bâtiments au lieu d'un, ou un seul au lieu de plusieurs ?</text>
+  <text class="resume" x="30" y="109">On corrige, et de nouveaux identifiants remplacent les anciens.</text>
+
+  <!-- Étape 1 -->
+  <circle class="numero" cx="47" cy="150" r="17"/><text class="numero-texte" x="47" y="156">1</text>
+  <text class="etape" x="76" y="157">Fusionner : des bâtiments qui se touchent n'en font plus qu'un</text>
+  <text class="texte fort" x="30" y="192">Avant</text>
+  <text class="texte fort" x="310" y="192">Après</text>
+  <g transform="translate(30 202)">
+    <rect class="carte" width="220" height="120" rx="4"/>
+    <rect class="batiment" x="35" y="20" width="75" height="80"/><text class="nom" x="72.5" y="66">AAAA</text>
+    <rect class="batiment" x="110" y="45" width="75" height="55"/><text class="nom" x="147.5" y="78">BBBB</text>
+    <path class="fleche" d="M230 60 H270" marker-end="url(#pointe)"/>
+    <g transform="translate(280 0)">
+      <rect class="carte" width="220" height="120" rx="4"/>
+      <path class="batiment" d="M35 20 H110 V45 H185 V100 H35 z"/><text class="nom" x="110" y="78">CCCC</text>
+    </g>
+  </g>
+  <text class="texte" x="560" y="216">Les contours sont réunis sous</text>
+  <text class="texte" x="560" y="240">un nouvel identifiant.</text>
+  <use href="#ancien" x="560" y="268"/>
+  <text class="note fort" x="608" y="284">AAAA</text><text class="note" x="608" y="304">désactivé</text>
+  <use href="#ancien" x="710" y="268"/>
+  <text class="note fort" x="758" y="284">BBBB</text><text class="note" x="758" y="304">désactivé</text>
+
+  <!-- Étape 2 -->
+  <circle class="numero" cx="47" cy="366" r="17"/><text class="numero-texte" x="47" y="372">2</text>
+  <text class="etape" x="76" y="373">Diviser : un bâtiment en devient plusieurs</text>
+  <text class="texte fort" x="30" y="408">Avant</text>
+  <text class="texte fort" x="310" y="408">Après</text>
+  <g transform="translate(30 418)">
+    <rect class="carte" width="220" height="120" rx="4"/>
+    <rect class="batiment" x="35" y="25" width="150" height="70"/><text class="nom" x="110" y="66">AAAA</text>
+    <path class="fleche" d="M230 60 H270" marker-end="url(#pointe)"/>
+    <g transform="translate(280 0)">
+      <rect class="carte" width="220" height="120" rx="4"/>
+      <rect class="batiment" x="35" y="25" width="75" height="70"/><text class="nom" x="72.5" y="66">BBBB</text>
+      <rect class="batiment" x="110" y="25" width="75" height="70"/><text class="nom" x="147.5" y="66">CCCC</text>
+    </g>
+  </g>
+  <text class="texte" x="560" y="432">Chaque morceau reçoit</text>
+  <text class="texte" x="560" y="456">un nouvel identifiant.</text>
+  <use href="#ancien" x="560" y="484"/>
+  <text class="note fort" x="608" y="500">AAAA</text><text class="note" x="608" y="520">désactivé</text>
+  <text class="texte" x="30" y="566">Chaque morceau est contrôlé : il fait de 5 à 500 000 m², il est à moins de 100 m</text>
+  <text class="texte" x="30" y="589">de l'ancien bâtiment, et a 80 % ou moins en commun avec un bâtiment existant.</text>
+
+  <!-- Étape 3 -->
+  <circle class="numero" cx="47" cy="632" r="17"/><text class="numero-texte" x="47" y="638">3</text>
+  <text class="etape" x="76" y="639">On retrouve toujours ce qu'un bâtiment est devenu</text>
+  <g transform="translate(30 658)">
+    <rect class="cadre" width="412" height="156" rx="4"/>
+    <text class="texte fort" x="16" y="28">Après une fusion</text>
+    <use href="#ancien" x="20" y="44"/>
+    <text class="note fort" x="68" y="60">AAAA</text><text class="note" x="68" y="80">désactivé</text>
+    <use href="#ancien" x="20" y="100"/>
+    <text class="note fort" x="68" y="116">BBBB</text><text class="note" x="68" y="136">désactivé</text>
+    <path class="fleche" d="M156 64 L262 86" marker-end="url(#pointe)"/>
+    <path class="fleche" d="M156 120 L262 98" marker-end="url(#pointe)"/>
+    <rect class="batiment" x="270" y="64" width="100" height="56"/><text class="nom" x="320" y="98">CCCC</text>
+  </g>
+  <g transform="translate(458 658)">
+    <rect class="cadre" width="412" height="156" rx="4"/>
+    <text class="texte fort" x="16" y="28">Après une division</text>
+    <use href="#ancien" x="20" y="72"/>
+    <text class="note fort" x="68" y="88">AAAA</text><text class="note" x="68" y="108">désactivé</text>
+    <path class="fleche" d="M156 86 L262 64" marker-end="url(#pointe)"/>
+    <path class="fleche" d="M156 98 L262 120" marker-end="url(#pointe)"/>
+    <rect class="batiment" x="270" y="42" width="100" height="44"/><text class="nom" x="320" y="70">BBBB</text>
+    <rect class="batiment" x="270" y="98" width="100" height="44"/><text class="nom" x="320" y="126">CCCC</text>
+  </g>
+  <text class="texte" x="30" y="842"><tspan class="fort">Un ancien identifiant n'est jamais effacé</tspan> : il mène aux nouveaux bâtiments.</text>
+  <text class="texte" x="30" y="865">Personne n'a encore confirmé les informations des nouveaux bâtiments.</text>
+
+  <!-- Étape 4 -->
+  <circle class="numero" cx="47" cy="908" r="17"/><text class="numero-texte" x="47" y="914">4</text>
+  <text class="etape" x="76" y="915">Un seul problème, et tout est refusé</text>
+  <g transform="translate(30 934)">
+    <rect class="cadre" width="412" height="246" rx="4"/>
+    <text class="texte fort" x="16" y="28">Fusion refusée si</text>
+    <rect class="carte" x="16" y="40" width="380" height="84"/>
+    <rect class="batiment" x="86" y="54" width="80" height="56"/><text class="nom" x="126" y="88">AAAA</text>
+    <rect class="batiment" x="246" y="54" width="80" height="56"/><text class="nom" x="286" y="88">BBBB</text>
+    <text class="note" x="16" y="148">les contours ne se touchent pas,</text>
+    <text class="note" x="16" y="169">ou il y a moins de 2 bâtiments,</text>
+    <text class="note" x="16" y="190">ou l'un d'eux est désactivé ou sans contour.</text>
+    <rect class="refus" x="16" y="202" width="380" height="34" rx="17"/><text class="refus-texte" x="206" y="225">✕ Refusé, rien ne change</text>
+  </g>
+  <g transform="translate(458 934)">
+    <rect class="cadre" width="412" height="246" rx="4"/>
+    <text class="texte fort" x="16" y="28">Division refusée si</text>
+    <rect class="carte" x="16" y="40" width="380" height="84"/>
+    <rect class="propose" x="86" y="54" width="110" height="56"/>
+    <rect class="propose" x="196" y="96" width="14" height="14"/>
+    <text class="note" x="222" y="110">4 m² : trop petit</text>
+    <text class="note" x="16" y="148">un seul morceau échoue à un contrôle,</text>
+    <text class="note" x="16" y="169">ou il y a moins de 2 morceaux,</text>
+    <text class="note" x="16" y="190">ou le bâtiment est déjà désactivé.</text>
+    <rect class="refus" x="16" y="202" width="380" height="34" rx="17"/><text class="refus-texte" x="206" y="225">✕ Refusé, rien ne change</text>
+  </g>
+
+  <!-- Légende -->
+  <path d="M30 1198 H870" stroke="#dddddd"/>
+  <g transform="translate(30 1228)">
+    <rect class="batiment" x="1" y="-16" width="24" height="24"/><text class="note" x="34" y="2">Bâtiment du RNB</text>
+    <rect class="propose" x="212" y="-16" width="24" height="24"/><text class="note" x="245" y="2">Morceau proposé</text>
+    <use href="#ancien" transform="translate(424 -16) scale(0.6)"/><text class="note" x="457" y="2">Identifiant désactivé : il n'est plus utilisé</text>
+  </g>
+</svg>
