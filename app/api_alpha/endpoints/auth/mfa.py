@@ -404,7 +404,7 @@ class MFAStatusView(APIView):
         {
             "get": {
                 "summary": "État de la double authentification",
-                "description": "Indique si une application d'authentification est confirmée pour le compte du jeton.",
+                "description": "Indique si une application d'authentification est confirmée pour le compte du jeton, et si ce compte a un mot de passe.",
                 "operationId": "getMFAStatus",
                 "tags": AUTH_TAGS,
                 "security": [{"tokenAuth": []}],
@@ -419,7 +419,11 @@ class MFAStatusView(APIView):
                                         "configured": {
                                             "type": "boolean",
                                             "description": "`true` si une application d'authentification est confirmée. Une application en attente de confirmation ou des codes de secours seuls ne comptent pas.",
-                                        }
+                                        },
+                                        "has_password": {
+                                            "type": "boolean",
+                                            "description": "`true` si le compte a un mot de passe. Un compte créé avec ProConnect n'en a pas, jusqu'à ce que son utilisateur en choisisse un avec « Mot de passe oublié ».",
+                                        },
                                     },
                                 }
                             }
@@ -432,4 +436,9 @@ class MFAStatusView(APIView):
         with_400=False,
     )
     def get(self, request):
-        return Response({"configured": has_confirmed_app(request.user)})
+        return Response(
+            {
+                "configured": has_confirmed_app(request.user),
+                "has_password": request.user.has_usable_password(),
+            }
+        )

@@ -421,21 +421,33 @@ class MFAStatusTest(APITestCase):
         )
 
     def test_configured_with_a_confirmed_app(self):
-        """User with a confirmed app, GET with its token: 200 {"configured": true}."""
+        """User with a password and a confirmed app, GET with its token: 200, both
+        `configured` and `has_password` true."""
         TOTPDevice.objects.create(user=self.user, name="app", confirmed=True)
 
         response = self.status()
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"configured": True})
+        self.assertEqual(response.json(), {"configured": True, "has_password": True})
 
     def test_not_configured_without_a_confirmed_app(self):
-        """User with a pending app and a backup-code device, no confirmed app, GET
-        with its token: 200 {"configured": false}."""
+        """User with a password, a pending app and a backup-code device, no confirmed
+        app, GET with its token: 200, `configured` false and `has_password` true."""
         TOTPDevice.objects.create(user=self.user, name="app", confirmed=False)
         StaticDevice.objects.create(user=self.user, name="backup")
 
         response = self.status()
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"configured": False})
+        self.assertEqual(response.json(), {"configured": False, "has_password": True})
+
+    def test_account_without_a_password(self):
+        """User without a usable password, like an account created by Pro Connect,
+        GET with its token: 200, `configured` and `has_password` false."""
+        self.user.set_unusable_password()
+        self.user.save()
+
+        response = self.status()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"configured": False, "has_password": False})
