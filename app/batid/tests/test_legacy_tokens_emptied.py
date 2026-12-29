@@ -1,6 +1,7 @@
 import importlib
 
 from batid.models import ApiKey
+from batid.services.api_keys import hash_key
 from django.contrib.admin.models import ADDITION, LogEntry
 from django.contrib.auth.models import User
 from django.contrib.contenttypes.models import ContentType
@@ -58,6 +59,23 @@ class LegacyTokensEmptiedTest(APITestCase):
         with connection.cursor() as cursor:
             cursor.execute("SELECT count(*) FROM authtoken_token")
             self.assertEqual(cursor.fetchone()[0], 0)
+        response = self.client.get(
+            "/api/alpha/auth/mfa/status/", HTTP_AUTHORIZATION=f"Token {LEGACY_KEY}"
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_token_already_copied_is_not_copied_twice(self):
+        """
+        Input: a DRF token already copied as an API key, then migration 0169.
+        Expected: still one API key, and the token value authenticates.
+        """
+        ApiKey.objects.create(
+            user=self.user, name="Clé historique", digest=hash_key(LEGACY_KEY)
+        )
+
+        self.empty_legacy_tokens()
+
+        self.assertEqual(ApiKey.objects.filter(user=self.user).count(), 1)
         response = self.client.get(
             "/api/alpha/auth/mfa/status/", HTTP_AUTHORIZATION=f"Token {LEGACY_KEY}"
         )
