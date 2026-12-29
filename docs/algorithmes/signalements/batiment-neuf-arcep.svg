@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1294" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="titre">Bâtiment neuf indiqué par un opérateur internet</title>
+  <desc id="desc">En janvier 2026, une personne de l'équipe RNB a lancé l'opération à la main, une seule fois, à partir d'un fichier de l'Arcep, le régulateur des télécoms. Chaque point du fichier indiquait un bâtiment neuf. S'il n'y avait, à 10 mètres ou moins, ni bâtiment du RNB ni signalement du même type, ouvert ou fermé, un signalement a été créé. Sinon rien n'a été créé. Un bâtiment démoli ou désactivé ne comptait pas. Ensuite, chaque nuit, une vérification automatique ferme ceux de ces signalements qui sont encore ouverts et qui ont maintenant un bâtiment du RNB à 10 mètres ou moins. Les autres restent ouverts et sont revérifiés la nuit suivante ; une personne peut aussi les fermer.</desc>
+  <style>
+    .fond { fill: #ffffff; }
+    .titre { font-size: 30px; font-weight: bold; fill: #161616; }
+    .resume { font-size: 19px; fill: #3a3a3a; }
+    .etape { font-size: 21px; font-weight: bold; fill: #161616; }
+    .texte { font-size: 17px; fill: #3a3a3a; }
+    .note { font-size: 16px; fill: #3a3a3a; }
+    .fort { font-weight: bold; fill: #161616; }
+    .cadre { fill: #ffffff; stroke: #cecece; stroke-width: 1.5; }
+    .carte { fill: #f6f6f6; stroke: #cecece; stroke-width: 1; }
+    .batiment { fill: #cacafb; stroke: #000091; stroke-width: 2; }
+    .point { fill: #b34000; stroke: #ffffff; stroke-width: 2; }
+    .rayon { fill: #b34000; fill-opacity: 0.07; stroke: #b34000; stroke-width: 2; stroke-dasharray: 7 5; }
+    .mesure { stroke: #b34000; stroke-width: 2; }
+    .mesure-texte { font-size: 16px; font-weight: bold; fill: #b34000; }
+    .numero { fill: #000091; }
+    .numero-texte { font-size: 18px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+    .oui { fill: #e3fdeb; stroke: #18753c; stroke-width: 1.5; }
+    .oui-texte { font-size: 16px; font-weight: bold; fill: #18753c; text-anchor: middle; }
+    .neutre { fill: #eeeeee; stroke: #666666; stroke-width: 1.5; }
+    .neutre-texte { font-size: 16px; font-weight: bold; fill: #3a3a3a; text-anchor: middle; }
+    .inconnu { fill: #fff4e5; stroke: #b34000; stroke-width: 1.5; }
+    .inconnu-texte { font-size: 16px; font-weight: bold; fill: #b34000; text-anchor: middle; }
+  </style>
+  <defs>
+    <g id="repere"><path class="point" d="M0 0 C-5 -10 -12 -15 -12 -23 A12 12 0 1 1 12 -23 C12 -15 5 -10 0 0 z"/><circle cx="0" cy="-23" r="4.5" fill="#ffffff"/></g>
+    <g id="bulle"><path d="M-15 -13 h30 v20 h-18 l-7 8 v-8 h-5 z" fill="#ffffff" stroke="#161616" stroke-width="2"/><path d="M0 -9 v8 M0 2 v2" stroke="#161616" stroke-width="2.5"/></g>
+  </defs>
+
+  <rect class="fond" width="900" height="1294"/>
+
+  <text class="titre" x="30" y="50">Bâtiment neuf indiqué par un opérateur internet</text>
+  <text class="resume" x="30" y="84">Un opérateur indique un bâtiment neuf.</text>
+  <text class="resume" x="30" y="110">Est-il déjà dans le RNB, le Référentiel national des bâtiments ?</text>
+  <text class="resume" x="30" y="136">Un signalement est un message posé sur la carte du RNB, auquel on peut répondre.</text>
+
+  <circle class="numero" cx="47" cy="189" r="17"/><text class="numero-texte" x="47" y="195">1</text>
+  <text class="etape" x="76" y="196">On place le point de l'opérateur et on regarde à 10 m autour</text>
+  <g transform="translate(30 220)">
+    <rect class="carte" width="400" height="230" rx="4"/>
+    <rect class="batiment" x="24" y="34" width="66" height="70"/>
+    <rect class="batiment" x="24" y="122" width="66" height="74"/>
+    <circle class="rayon" cx="230" cy="115" r="85"/>
+    <path class="mesure" d="M230 115 H315"/><path class="mesure" d="M315 108 V122"/>
+    <text class="mesure-texte" x="256" y="106">10 m</text>
+    <use href="#repere" x="230" y="115"/>
+  </g>
+  <text class="texte" x="460" y="241"><tspan class="fort">Le point</tspan> vient d'un fichier de l'Arcep, le</text>
+  <text class="texte" x="460" y="265">régulateur des télécoms. L'équipe RNB a lancé</text>
+  <text class="texte" x="460" y="289">l'opération à la main, <tspan class="fort">une seule fois,</tspan></text>
+  <text class="texte" x="460" y="313"><tspan class="fort">en janvier 2026.</tspan></text>
+  <text class="texte" x="460" y="344"><tspan class="fort">La question</tspan> : y a-t-il déjà, à 10 m ou moins,</text>
+  <text class="texte" x="460" y="368">un bâtiment du RNB, ou un signalement du</text>
+  <text class="texte" x="460" y="392">même type, ouvert ou fermé ?</text>
+  <text class="texte" x="460" y="423">Un bâtiment démoli ou désactivé (retiré</text>
+  <text class="texte" x="460" y="447">du RNB) ne compte pas.</text>
+
+  <circle class="numero" cx="47" cy="499" r="17"/><text class="numero-texte" x="47" y="505">2</text>
+  <text class="etape" x="76" y="506">On crée un signalement seulement s'il n'y a rien autour</text>
+
+  <g transform="translate(30 530)">
+    <rect class="cadre" width="270" height="292" rx="4"/>
+    <text class="texte fort" x="16" y="30">Rien à 10 m ou moins</text>
+    <rect class="carte" x="16" y="44" width="238" height="140"/>
+    <circle class="rayon" cx="135" cy="114" r="56"/>
+    <use href="#repere" x="135" y="114"/>
+    <text class="note" x="16" y="208">Il manque sans doute</text>
+    <text class="note" x="16" y="229">un bâtiment au RNB.</text>
+    <rect class="oui" x="16" y="244" width="238" height="34" rx="17"/><text class="oui-texte" x="135" y="267">✓ Signalement créé</text>
+  </g>
+  <g transform="translate(315 530)">
+    <rect class="cadre" width="270" height="292" rx="4"/>
+    <text class="texte fort" x="16" y="30">Déjà un bâtiment ici</text>
+    <rect class="carte" x="16" y="44" width="238" height="140"/>
+    <rect class="batiment" x="146" y="80" width="70" height="66"/>
+    <circle class="rayon" cx="112" cy="114" r="56"/>
+    <use href="#repere" x="112" y="114"/>
+    <text class="note" x="16" y="208">Il touche la zone de 10 m :</text>
+    <text class="note" x="16" y="229">le RNB le connaît déjà.</text>
+    <rect class="neutre" x="16" y="244" width="238" height="34" rx="17"/><text class="neutre-texte" x="135" y="267">Rien n'est créé</text>
+  </g>
+  <g transform="translate(600 530)">
+    <rect class="cadre" width="270" height="292" rx="4"/>
+    <text class="texte fort" x="16" y="30">Déjà le même signalement</text>
+    <rect class="carte" x="16" y="44" width="238" height="140"/>
+    <circle class="rayon" cx="135" cy="114" r="56"/>
+    <use href="#repere" x="135" y="114"/>
+    <use href="#bulle" x="164" y="126"/>
+    <text class="note" x="16" y="208">Ouvert ou fermé, il suffit :</text>
+    <text class="note" x="16" y="229">on ne repose pas la question.</text>
+    <rect class="neutre" x="16" y="244" width="238" height="34" rx="17"/><text class="neutre-texte" x="135" y="267">Rien n'est créé</text>
+  </g>
+
+  <circle class="numero" cx="47" cy="869" r="17"/><text class="numero-texte" x="47" y="875">3</text>
+  <text class="etape" x="76" y="876">Chaque nuit, on revérifie automatiquement ces signalements</text>
+
+  <g transform="translate(30 900)">
+    <rect class="cadre" width="405" height="292" rx="4"/>
+    <text class="texte fort" x="16" y="30">Un bâtiment est là, à 10 m ou moins</text>
+    <rect class="carte" x="16" y="44" width="373" height="140"/>
+    <rect class="batiment" x="236" y="80" width="70" height="66"/>
+    <circle class="rayon" cx="202" cy="114" r="56"/>
+    <use href="#bulle" x="202" y="114"/>
+    <text class="note" x="16" y="208">Un message sur le signalement cite</text>
+    <text class="note" x="16" y="229">le bâtiment trouvé.</text>
+    <rect class="neutre" x="16" y="244" width="373" height="34" rx="17"/><text class="neutre-texte" x="202" y="267">Signalement fermé</text>
+  </g>
+  <g transform="translate(465 900)">
+    <rect class="cadre" width="405" height="292" rx="4"/>
+    <text class="texte fort" x="16" y="30">Toujours aucun bâtiment à 10 m ou moins</text>
+    <rect class="carte" x="16" y="44" width="373" height="140"/>
+    <circle class="rayon" cx="202" cy="114" r="56"/>
+    <use href="#bulle" x="202" y="114"/>
+    <text class="note" x="16" y="208">On revérifie la nuit suivante.</text>
+    <text class="note" x="16" y="229">Une personne peut aussi le fermer.</text>
+    <rect class="inconnu" x="16" y="244" width="373" height="34" rx="17"/><text class="inconnu-texte" x="202" y="267">? Signalement ouvert</text>
+  </g>
+
+  <path d="M30 1222 H870" stroke="#dddddd"/>
+  <g transform="translate(30 1260)">
+    <use href="#repere" x="14" y="12"/><text class="note" x="36" y="2">Point de l'opérateur</text>
+    <rect class="batiment" x="222" y="-16" width="24" height="24"/><text class="note" x="256" y="2">Bâtiment du RNB</text>
+    <use href="#bulle" x="432" y="-2"/><text class="note" x="458" y="2">Signalement</text>
+    <circle class="rayon" cx="606" cy="-4" r="14"/><text class="note" x="630" y="2">10 m autour du point</text>
+  </g>
+</svg>

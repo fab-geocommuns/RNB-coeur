@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1260" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="titre">Bâtiment sans adresse : lesquels sont signalés ?</title>
+  <desc id="desc">L'opération a été lancée à la main, une seule fois, en janvier 2026. Chaque département est découpé en cases, environ 10 sur sa largeur. Dans chaque case, on prend au plus 3 bâtiments, sans ordre de préférence, parmi ceux qui remplissent 4 conditions : ni démoli ni désactivé, aucune adresse, plus de 50 mètres carrés environ, jamais signalé. On s'arrête à 100 bâtiments par département, donc des cases peuvent rester sans signalement. Chaque bâtiment pris reçoit un signalement. Aucun de ces signalements ne se ferme tout seul : une personne doit le fermer.</desc>
+  <style>
+    .fond { fill: #ffffff; }
+    .titre { font-size: 30px; font-weight: bold; fill: #161616; }
+    .resume { font-size: 19px; fill: #3a3a3a; }
+    .etape { font-size: 21px; font-weight: bold; fill: #161616; }
+    .texte { font-size: 17px; fill: #3a3a3a; }
+    .note { font-size: 16px; fill: #3a3a3a; }
+    .fort { font-weight: bold; fill: #161616; }
+    .cadre { fill: #ffffff; stroke: #cecece; stroke-width: 1.5; }
+    .carte { fill: #f6f6f6; stroke: #cecece; stroke-width: 1; }
+    .batiment { fill: #cacafb; stroke: #000091; stroke-width: 2; }
+    .point { fill: #b34000; stroke: #ffffff; stroke-width: 2; }
+    .numero { fill: #000091; }
+    .numero-texte { font-size: 18px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+    .oui { fill: #e3fdeb; stroke: #18753c; stroke-width: 1.5; }
+    .oui-texte { font-size: 16px; font-weight: bold; fill: #18753c; text-anchor: middle; }
+    .neutre { fill: #eeeeee; stroke: #666666; stroke-width: 1.5; }
+    .neutre-texte { font-size: 16px; font-weight: bold; fill: #3a3a3a; text-anchor: middle; }
+    .departement { fill: #f6f6f6; }
+    .contour { fill: none; stroke: #161616; stroke-width: 2; stroke-linejoin: round; }
+    .grille { fill: none; stroke: #cecece; stroke-width: 1; }
+    .case { fill: #f6f6f6; stroke: #000091; stroke-width: 3; }
+    .renvoi { stroke: #000091; stroke-width: 2; }
+    .case-texte { font-size: 16px; font-weight: bold; fill: #000091; }
+    .barre { stroke: #161616; stroke-width: 2.5; }
+    .garde { font-size: 20px; font-weight: bold; fill: #18753c; text-anchor: middle; }
+    .refus { font-size: 20px; font-weight: bold; fill: #ce0500; text-anchor: middle; }
+  </style>
+  <defs>
+    <g id="repere"><path class="point" d="M0 0 C-5 -10 -12 -15 -12 -23 A12 12 0 1 1 12 -23 C12 -15 5 -10 0 0 z"/><circle cx="0" cy="-23" r="4.5" fill="#ffffff"/></g>
+    <g id="bulle"><path d="M-15 -13 h30 v20 h-18 l-7 8 v-8 h-5 z" fill="#ffffff" stroke="#161616" stroke-width="2"/><path d="M0 -9 v8 M0 2 v2" stroke="#161616" stroke-width="2.5"/></g>
+  </defs>
+
+  <rect class="fond" width="900" height="1260"/>
+
+  <text class="titre" x="30" y="50">Bâtiment sans adresse : lesquels sont signalés ?</text>
+  <text class="resume" x="30" y="84">Le RNB (Référentiel national des bâtiments) demande de l'aide</text>
+  <text class="resume" x="30" y="110">pour trouver des adresses.</text>
+  <text class="resume" x="30" y="136">Un signalement est un message posé sur la carte du RNB, auquel on peut répondre.</text>
+
+  <circle class="numero" cx="47" cy="189" r="17"/><text class="numero-texte" x="47" y="195">1</text>
+  <text class="etape" x="76" y="196">On découpe chaque département en cases</text>
+  <g transform="translate(30 220)">
+    <path class="departement" d="M100 16 L150 4 L176 22 L222 8 L250 40 L300 42 L330 66 L312 98 L322 132 L280 150 L254 176 L204 164 L170 177 L140 140 L92 136 L84 120 L70 92 L88 58 z"/>
+    <path class="grille" d="M70 0h26v36h-26z M96 0h26v36h-26z M122 0h26v36h-26z M148 0h26v36h-26z M174 0h26v36h-26z M200 0h26v36h-26z M226 0h26v36h-26z M70 36h26v36h-26z M96 36h26v36h-26z M122 36h26v36h-26z M148 36h26v36h-26z M174 36h26v36h-26z M200 36h26v36h-26z M226 36h26v36h-26z M252 36h26v36h-26z M278 36h26v36h-26z M304 36h26v36h-26z M70 72h26v36h-26z M96 72h26v36h-26z M122 72h26v36h-26z M148 72h26v36h-26z M174 72h26v36h-26z M200 72h26v36h-26z M226 72h26v36h-26z M252 72h26v36h-26z M278 72h26v36h-26z M304 72h26v36h-26z M70 108h26v36h-26z M96 108h26v36h-26z M122 108h26v36h-26z M148 108h26v36h-26z M174 108h26v36h-26z M200 108h26v36h-26z M226 108h26v36h-26z M252 108h26v36h-26z M278 108h26v36h-26z M304 108h26v36h-26z M122 144h26v36h-26z M148 144h26v36h-26z M174 144h26v36h-26z M200 144h26v36h-26z M226 144h26v36h-26z M252 144h26v36h-26z M278 144h26v36h-26z"/>
+    <path class="contour" d="M100 16 L150 4 L176 22 L222 8 L250 40 L300 42 L330 66 L312 98 L322 132 L280 150 L254 176 L204 164 L170 177 L140 140 L92 136 L84 120 L70 92 L88 58 z"/>
+    <rect class="case" x="252" y="72" width="26" height="36"/>
+    <path class="renvoi" d="M278 90 H342"/><text class="case-texte" x="348" y="96">1 case</text>
+  </g>
+  <text class="texte" x="460" y="257">La largeur du département est partagée</text>
+  <text class="texte" x="460" y="281">en 10 cases environ. On passe ensuite</text>
+  <text class="texte" x="460" y="305">d'une case à l'autre.</text>
+  <text class="texte" x="460" y="347">L'opération a été lancée à la main,</text>
+  <text class="texte" x="460" y="371"><tspan class="fort">une seule fois, en janvier 2026.</tspan></text>
+
+  <circle class="numero" cx="47" cy="449" r="17"/><text class="numero-texte" x="47" y="455">2</text>
+  <text class="etape" x="76" y="456">On garde les bâtiments qui remplissent les 4 conditions</text>
+
+  <g transform="translate(30 480)">
+    <rect class="cadre" width="412" height="104" rx="4"/>
+    <rect class="carte" x="16" y="10" width="150" height="84"/>
+    <rect class="batiment" x="37" y="22" width="34" height="34"/><text class="garde" x="54" y="86">✓</text>
+    <rect class="batiment" x="111" y="22" width="34" height="34"/><path class="barre" d="M105 16 L151 62 M151 16 L105 62"/><text class="refus" x="128" y="86">✕</text>
+    <text class="texte fort" x="182" y="34">Il existe toujours</text>
+    <text class="note" x="182" y="59">Ni démoli, ni désactivé</text>
+    <text class="note" x="182" y="80">(retiré du RNB).</text>
+  </g>
+  <g transform="translate(458 480)">
+    <rect class="cadre" width="412" height="104" rx="4"/>
+    <rect class="carte" x="16" y="10" width="150" height="84"/>
+    <rect class="batiment" x="37" y="22" width="34" height="34"/><text class="garde" x="54" y="86">✓</text>
+    <rect class="batiment" x="111" y="22" width="34" height="34"/><use href="#repere" x="128" y="52"/><text class="refus" x="128" y="86">✕</text>
+    <text class="texte fort" x="182" y="34">Il n'a aucune adresse</text>
+    <text class="note" x="182" y="59">Aucune adresse ne lui</text>
+    <text class="note" x="182" y="80">est liée dans le RNB.</text>
+  </g>
+  <g transform="translate(30 596)">
+    <rect class="cadre" width="412" height="104" rx="4"/>
+    <rect class="carte" x="16" y="10" width="150" height="84"/>
+    <rect class="batiment" x="29" y="18" width="50" height="42"/><text class="garde" x="54" y="86">✓</text>
+    <rect class="batiment" x="120" y="40" width="16" height="16"/><text class="refus" x="128" y="86">✕</text>
+    <text class="texte fort" x="182" y="34">Plus de 50 m² environ</text>
+    <text class="note" x="182" y="59">Surface au sol, calculée</text>
+    <text class="note" x="182" y="80">de façon approchée.</text>
+  </g>
+  <g transform="translate(458 596)">
+    <rect class="cadre" width="412" height="104" rx="4"/>
+    <rect class="carte" x="16" y="10" width="150" height="84"/>
+    <rect class="batiment" x="37" y="22" width="34" height="34"/><text class="garde" x="54" y="86">✓</text>
+    <rect class="batiment" x="111" y="22" width="34" height="34"/><use href="#bulle" x="142" y="30"/><text class="refus" x="128" y="86">✕</text>
+    <text class="texte fort" x="182" y="34">Il n'a jamais été signalé</text>
+    <text class="note" x="182" y="59">Aucun signalement sur lui,</text>
+    <text class="note" x="182" y="80">ni ouvert, ni fermé.</text>
+  </g>
+  <rect class="neutre" x="210" y="716" width="480" height="34" rx="17"/><text class="neutre-texte" x="450" y="739">Dès qu'une condition manque : pas de signalement</text>
+
+  <circle class="numero" cx="47" cy="799" r="17"/><text class="numero-texte" x="47" y="805">3</text>
+  <text class="etape" x="76" y="806">On prend au plus 3 bâtiments par case et 100 par département</text>
+  <text class="note" x="76" y="834">Chaque cadre bleu est une case, agrandie.</text>
+
+  <g transform="translate(30 852)">
+    <rect class="cadre" width="270" height="272" rx="4"/>
+    <text class="texte fort" x="16" y="30">5 bâtiments possibles</text>
+    <rect class="case" x="16" y="44" width="238" height="120"/>
+    <rect class="batiment" x="34" y="66" width="36" height="30"/><use href="#bulle" x="69" y="72"/>
+    <rect class="batiment" x="112" y="60" width="36" height="30"/>
+    <rect class="batiment" x="188" y="70" width="36" height="30"/><use href="#bulle" x="223" y="76"/>
+    <rect class="batiment" x="66" y="118" width="36" height="30"/><use href="#bulle" x="101" y="124"/>
+    <rect class="batiment" x="152" y="116" width="36" height="30"/>
+    <text class="note" x="16" y="188">On en prend 3, sans ordre</text>
+    <text class="note" x="16" y="209">de préférence.</text>
+    <rect class="oui" x="16" y="224" width="238" height="34" rx="17"/><text class="oui-texte" x="135" y="247">✓ 3 signalements créés</text>
+  </g>
+  <g transform="translate(315 852)">
+    <rect class="cadre" width="270" height="272" rx="4"/>
+    <text class="texte fort" x="16" y="30">1 seul possible</text>
+    <rect class="case" x="16" y="44" width="238" height="120"/>
+    <rect class="batiment" x="112" y="90" width="36" height="30"/><use href="#bulle" x="147" y="96"/>
+    <text class="note" x="16" y="188">Moins de 3 possibles :</text>
+    <text class="note" x="16" y="209">on les prend tous.</text>
+    <rect class="oui" x="16" y="224" width="238" height="34" rx="17"/><text class="oui-texte" x="135" y="247">✓ 1 signalement créé</text>
+  </g>
+  <g transform="translate(600 852)">
+    <rect class="cadre" width="270" height="272" rx="4"/>
+    <text class="texte fort" x="16" y="30">Limite de 100 atteinte</text>
+    <rect class="case" x="16" y="44" width="238" height="120"/>
+    <rect class="batiment" x="44" y="68" width="36" height="30"/>
+    <rect class="batiment" x="168" y="74" width="36" height="30"/>
+    <rect class="batiment" x="100" y="118" width="36" height="30"/>
+    <text class="note" x="16" y="188">On s'arrête : les cases</text>
+    <text class="note" x="16" y="209">restantes n'ont rien.</text>
+    <rect class="neutre" x="16" y="224" width="238" height="34" rx="17"/><text class="neutre-texte" x="135" y="247">Rien n'est créé</text>
+  </g>
+  <text class="texte" x="30" y="1156">Aucun de ces signalements ne se ferme tout seul : une personne doit le fermer.</text>
+
+  <path d="M30 1188 H870" stroke="#dddddd"/>
+  <g transform="translate(30 1226)">
+    <rect class="batiment" x="2" y="-16" width="24" height="24"/><text class="note" x="36" y="2">Bâtiment du RNB</text>
+    <use href="#repere" x="222" y="12"/><text class="note" x="244" y="2">Adresse</text>
+    <use href="#bulle" x="362" y="-2"/><text class="note" x="388" y="2">Signalement</text>
+  </g>
+</svg>
