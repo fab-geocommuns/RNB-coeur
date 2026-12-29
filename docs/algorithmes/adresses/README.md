@@ -30,7 +30,7 @@ Dans le code : [import_ban.py](../../../app/batid/services/imports/import_ban.py
 
 Certaines adresses du RNB ont changé ou disparu dans la BAN depuis leur enregistrement. Cette remise à jour est lancée à la main.
 
-![Une adresse encore présente dans la BAN est mise à jour si elle est au même endroit, sinon laissée telle quelle ; une adresse disparue est remplacée sur son bâtiment si la BAN en propose une assez proche et assez ressemblante, sinon elle reste telle quelle ; sans bâtiment, elle est supprimée.](mise-a-jour-adresses.svg)
+![Une adresse encore présente dans la BAN est mise à jour si elle est au même endroit, sinon laissée telle quelle ; une adresse disparue est remplacée sur son bâtiment si la BAN en propose une assez proche et assez ressemblante, sinon elle reste telle quelle ; si aucun bâtiment ne l'a jamais portée, elle est supprimée.](mise-a-jour-adresses.svg)
 
 Si un "bis" ou un "ter" n'est que d'un seul côté (12 et 12 bis, par exemple), l'adresse proposée n'est acceptée qu'à moins de 10 m et avec plus de 85 % de ressemblance.
 
