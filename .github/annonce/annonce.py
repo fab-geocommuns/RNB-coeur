@@ -7,10 +7,14 @@ Run by GitHub Actions once a commit is live, for RNB-coeur and RNB-site. A small
 writes the message from the title and description of the pull request, following
 prompt.txt. It is called through the OpenAI Chat Completions format, so changing of LLM
 only means changing LLM_BASE_URL, LLM_MODEL and LLM_API_KEY.
+
+The images and videos of the description follow in the thread of the message. The LLM
+chooses them from the text around them, following prompt_images.txt: it does not see them.
 """
 
 import argparse
 import json
+import mimetypes
 import os
 import re
 import sys
@@ -18,6 +22,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
@@ -25,7 +30,9 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 PROMPT = Path(__file__).with_name("prompt.txt")
+IMAGES_PROMPT = Path(__file__).with_name("prompt_images.txt")
 IGNORED = "IGNORER"
+NO_IMAGE = "AUCUNE"
 DESCRIPTION_MAX_LENGTH = 6000
 # Some models think before answering, and the thinking counts as output.
 ANSWER_MAX_TOKENS = 4000
@@ -41,6 +48,28 @@ TITLE = re.compile(r"(🆕 Nouveau|📈 Amélioré|🔧 Corrigé) : \S.*")
 # Only what is never shown to a user: rnb_id, /buildings/. Whether a word is too technical
 # depends on what the site displays ("Mes clés d'API"), so prompt.txt decides it.
 CODE_NOTATION = re.compile(r"\w*_\w*|(?<![\w/])/\w[\w/]*")
+
+# A delivery visible on the site is often split between these two repositories.
+TWIN_REPOSITORIES = {
+    "fab-geocommuns/RNB-coeur": "fab-geocommuns/RNB-site",
+    "fab-geocommuns/RNB-site": "fab-geocommuns/RNB-coeur",
+}
+
+# Only files hosted by GitHub: nothing else is downloaded from a description.
+MEDIA_ADDRESS = (
+    r"https://(?:github\.com/user-attachments/assets|[\w-]+\.githubusercontent\.com)"
+    r"/[^\s\"'<>()]+"
+)
+# GitHub shows a video when its address is alone on a line.
+MEDIA = re.compile(
+    rf"<img\b[^>]*\bsrc=\"(?P<html_image>{MEDIA_ADDRESS})\"[^>]*>"
+    rf"|!\[(?P<alt>[^\]]*)\]\((?P<image>{MEDIA_ADDRESS})[^)]*\)"
+    rf"|^(?P<video>{MEDIA_ADDRESS})[ \t\r]*$",
+    re.MULTILINE,
+)
+HTML_ALT = re.compile(r"\balt=\"([^\"]*)\"")
+CHOSEN_MEDIA = re.compile(r"(\d+) : (\S.*)")
+MEDIA_MAX_COUNT = 4
 
 
 class AnnouncementError(Exception):
@@ -58,6 +87,12 @@ class PullRequest:
     @property
     def reference(self) -> str:
         return f"{self.repository}#{self.number}"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Media:
+    address: str
+    caption: str
 
 
 def main() -> None:
@@ -96,20 +131,40 @@ def announce(*, repository: str, sha: str, dry_run: bool = False) -> str:
     announcement = write_announcement(pull_request)
     if announcement is None:
         return f"{pull_request.reference} ne change rien pour les utilisateurs."
+    references = [pull_request.reference, *find_twins(pull_request)]
     if dry_run:
-        return announcement
+        images = [f"{m.caption} : {m.address}" for m in choose_media(pull_request)]
+        return "\n".join([announcement, *map(link_to, references), *images])
 
     title, text = announcement.split("\n")
-    send_to_tchap(
+    html_links = ", ".join(
+        f'<a href="{link_to(reference)}">{reference.split("/")[-1]}</a>'
+        for reference in references
+    )
+    announcement_id = send_to_tchap(
         room_id=setting("TCHAP_ANNONCES_ROOM_ID"),
         transaction_id=f"annonce-{pull_request.reference}",
         content={
-            "body": f"{title}\n\n{text}",
-            "formatted_body": f"<b>{escape(title)}</b><br><br>{escape(text)}",
+            **html_message(
+                body=f"{title}\n\n{text}\n\n"
+                f"Détails techniques : {', '.join(map(link_to, references))}",
+                html=f"<b>{escape(title)}</b><br><br>{escape(text)}<br><br>"
+                f"Détails techniques : {html_links}",
+            ),
             PULL_REQUEST_FIELD: pull_request.reference,
         },
     )
-    return f"{pull_request.reference} est annoncée."
+    try:
+        count = send_media(pull_request=pull_request, announcement_id=announcement_id)
+    except Exception as error:
+        # The announcement is already out, so the tech team is not alerted for its images.
+        reason = public_reason(error)
+        return f"{pull_request.reference} est annoncée, images non envoyées : {reason}."
+    return f"{pull_request.reference} est annoncée, images envoyées : {count}."
+
+
+def link_to(reference: str) -> str:
+    return f"https://github.com/{reference.replace('#', '/pull/')}"
 
 
 def find_pull_request(*, repository: str, sha: str) -> PullRequest | None:
@@ -128,6 +183,38 @@ def find_pull_request(*, repository: str, sha: str) -> PullRequest | None:
                 is_from_bot=pull["user"]["type"] == "Bot",
             )
     return None
+
+
+def find_twins(pull_request: PullRequest) -> list[str]:
+    """Return the pull requests of the other repository that make the same delivery.
+
+    Both must mention each other: a single mention is often only there for context.
+    """
+    other = TWIN_REPOSITORIES.get(pull_request.repository)
+    if other is None:
+        return []
+    twins = []
+    try:
+        for number in mentions(text=pull_request.description, repository=other):
+            # An issue and a pull request are written the same way: RNB-coeur#12.
+            mentioned = call_json(
+                url=f"https://api.github.com/repos/{other}/issues/{number}",
+                token=setting("GITHUB_TOKEN"),
+            )
+            mentions_back = pull_request.number in mentions(
+                text=mentioned["body"] or "", repository=pull_request.repository
+            )
+            if "pull_request" in mentioned and mentions_back:
+                twins.append(f"{other}#{number}")
+    except AnnouncementError as error:
+        print(f"PR de l'autre dépôt non trouvées : {error}", file=sys.stderr)
+    return twins
+
+
+def mentions(*, text: str, repository: str) -> list[int]:
+    """Return the numbers written as RNB-site#12 or .../RNB-site/pull/12."""
+    name = re.escape(repository.split("/")[-1])
+    return sorted({int(n) for n in re.findall(rf"\b{name}(?:#|/pull/)(\d+)", text)})
 
 
 def is_already_announced(pull_request: PullRequest) -> bool:
@@ -200,6 +287,100 @@ def find_problem(answer: str) -> str | None:
     return None
 
 
+def send_media(*, pull_request: PullRequest, announcement_id: str) -> int:
+    """Send the chosen images in the thread of the announcement and return their number."""
+    chosen = choose_media(pull_request)
+    # Everything is uploaded first, so that a failure does not leave half a thread.
+    messages = [message for media in chosen for message in media_messages(media)]
+    for position, message in enumerate(messages):
+        send_to_tchap(
+            room_id=setting("TCHAP_ANNONCES_ROOM_ID"),
+            transaction_id=f"annonce-{pull_request.reference}-{position}",
+            content={
+                **message,
+                "m.relates_to": {
+                    "rel_type": "m.thread",
+                    "event_id": announcement_id,
+                    # Shown as a reply by the applications that have no threads.
+                    "is_falling_back": True,
+                    "m.in_reply_to": {"event_id": announcement_id},
+                },
+            },
+        )
+    return len(chosen)
+
+
+def choose_media(pull_request: PullRequest) -> list[Media]:
+    """Ask the LLM which images of the description are worth showing."""
+    description, addresses = number_media(pull_request.description)
+    if not addresses:
+        return []
+    answer = ask_llm(
+        [
+            {"role": "system", "content": IMAGES_PROMPT.read_text(encoding="utf-8")},
+            {
+                "role": "user",
+                "content": f"Titre : {pull_request.title}\n\n"
+                f"Description :\n{description}",
+            },
+        ]
+    )
+    if answer == NO_IMAGE:
+        return []
+    chosen = []
+    for line in answer.split("\n"):
+        match = CHOSEN_MEDIA.fullmatch(line)
+        if not match or not 1 <= int(match[1]) <= len(addresses):
+            raise AnnouncementError("le choix des images ne convient pas")
+        chosen.append(Media(address=addresses[int(match[1]) - 1], caption=match[2]))
+    return chosen[:MEDIA_MAX_COUNT]
+
+
+def number_media(description: str) -> tuple[str, list[str]]:
+    """Replace each image by [IMAGE 1 : its alternative text] and return the addresses."""
+    addresses: list[str] = []
+
+    def replace(match: re.Match[str]) -> str:
+        addresses.append(match["html_image"] or match["image"] or match["video"])
+        kind = "VIDEO" if match["video"] else "IMAGE"
+        html_alt = HTML_ALT.search(match[0])
+        alt = match["alt"] or (html_alt[1] if html_alt else "")
+        return f"[{kind} {len(addresses)} : {alt or 'sans légende'}]"
+
+    return MEDIA.sub(replace, description), addresses
+
+
+def media_messages(media: Media) -> list[dict[str, Any]]:
+    """Copy a file from GitHub to Tchap and return its caption and the file as messages."""
+    data, media_type = call(
+        request=urllib.request.Request(media.address),
+        read=lambda reply: (reply.read(), reply.headers.get_content_type()),
+    )
+    kind = media_type.split("/")[0]
+    if kind not in ("image", "video"):
+        raise AnnouncementError(f"un fichier est de type {media_type}")
+    upload = call(
+        request=urllib.request.Request(
+            f"{homeserver_url()}/_matrix/media/v3/upload",
+            data=data,
+            headers={
+                "Authorization": f"Bearer {setting('TCHAP_ACCESS_TOKEN')}",
+                "Content-Type": media_type,
+            },
+        ),
+        read=json.load,
+    )
+    return [
+        html_message(body=media.caption, html=f"<b>{escape(media.caption)}</b>"),
+        {
+            "msgtype": f"m.{kind}",
+            "body": f"{kind}{mimetypes.guess_extension(media_type) or ''}",
+            "url": upload["content_uri"],
+            "info": {"mimetype": media_type, "size": len(data)},
+        },
+    ]
+
+
 def notify_failure(*, repository: str, sha: str, reason: str) -> None:
     """Tell the tech team, otherwise an expired key would silence the announcements."""
     link = f"https://github.com/{repository}/commit/{sha}"
@@ -208,11 +389,11 @@ def notify_failure(*, repository: str, sha: str, reason: str) -> None:
         send_to_tchap(
             room_id=setting("TCHAP_TECH_ROOM_ID"),
             transaction_id=str(uuid.uuid4()),
-            content={
-                "body": f"{title}\nLivraison : {link}\nRaison : {reason}",
-                "formatted_body": f"<b>{title}</b><br>Livraison : {escape(link)}"
+            content=html_message(
+                body=f"{title}\nLivraison : {link}\nRaison : {reason}",
+                html=f"<b>{title}</b><br>Livraison : {escape(link)}"
                 f"<br>Raison : {escape(reason)}",
-            },
+            ),
         )
     except Exception as error:
         print(
@@ -221,25 +402,31 @@ def notify_failure(*, repository: str, sha: str, reason: str) -> None:
         )
 
 
-def send_to_tchap(
-    *, room_id: str, transaction_id: str, content: dict[str, str]
-) -> None:
-    """Tchap ignores a second message with the same transaction id."""
-    call_json(
+def html_message(*, body: str, html: str) -> dict[str, str]:
+    return {
+        "msgtype": "m.text",
+        "format": "org.matrix.custom.html",
+        "body": body,
+        "formatted_body": html,
+    }
+
+
+def send_to_tchap(*, room_id: str, transaction_id: str, content: dict[str, Any]) -> str:
+    """Send a message and return its id; Tchap ignores a transaction id already used."""
+    return call_json(
         url=f"{room_url(room_id)}/send/m.room.message/{quote(transaction_id, safe='')}",
         token=setting("TCHAP_ACCESS_TOKEN"),
         method="PUT",
-        payload={
-            "msgtype": "m.text",
-            "format": "org.matrix.custom.html",
-            **content,
-        },
-    )
+        payload=content,
+    )["event_id"]
 
 
 def room_url(room_id: str) -> str:
-    homeserver = setting("TCHAP_HOMESERVER_URL").rstrip("/")
-    return f"{homeserver}/_matrix/client/v3/rooms/{quote(room_id, safe='')}"
+    return f"{homeserver_url()}/_matrix/client/v3/rooms/{quote(room_id, safe='')}"
+
+
+def homeserver_url() -> str:
+    return setting("TCHAP_HOMESERVER_URL").rstrip("/")
 
 
 def call_json(
@@ -249,7 +436,6 @@ def call_json(
     payload: dict[str, Any] | None = None,
     method: str | None = None,
 ) -> Any:
-    """Call a JSON API, again after a wait when it is overloaded or unreachable."""
     request = urllib.request.Request(
         url,
         data=None if payload is None else json.dumps(payload).encode(),
@@ -259,11 +445,16 @@ def call_json(
             "Content-Type": "application/json",
         },
     )
-    host = urlsplit(url).hostname
+    return call(request=request, read=json.load)
+
+
+def call(*, request: urllib.request.Request, read: Callable[[Any], Any]) -> Any:
+    """Call a server, again after a wait when it is overloaded or unreachable."""
+    host = urlsplit(request.full_url).hostname
     for delay in (*RETRY_DELAYS_IN_SECONDS, None):
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT_IN_SECONDS) as reply:
-                return json.load(reply)
+                return read(reply)
         except urllib.error.HTTPError as error:
             failure = f"{host} répond {error.code}"
             can_retry = error.code == 429 or error.code >= 500
