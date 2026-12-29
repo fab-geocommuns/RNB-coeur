@@ -194,14 +194,31 @@ class AnnouncementTest(unittest.TestCase):
         self.assertIn("rnb_id", apis.llm_payloads[1]["messages"][-1]["content"])
         self.assertEqual(apis.sent[0][1]["body"], VALID_ANSWER)
 
-    def test_ordinary_numbers_are_not_technical(self):
-        """500 bâtiments is accepted, erreur 500 is not."""
-        title = "🔧 Corrigé : la carte\n"
+    def test_keeps_the_names_shown_to_users(self):
+        """Names read on the site, a date, a web address: sent as written, no rewrite asked."""
+        for text in (
+            'La page "Mes clés d\'API" permet de créer une clé.',
+            'Le bouton "Importer une liste de cas (CSV)" fonctionne.',
+            'La page "Erreur 404" est en français.',
+            "Obligatoire le 15/01/2027 pour créer et/ou modifier un bâtiment.",
+            "Le fichier est sur https://www.data.gouv.fr/datasets/rnb.",
+        ):
+            with self.subTest(text):
+                answer = f"📈 Amélioré : le site\n{text}"
+                apis = FakeApis(pulls=[pull()], answers=[answer])
 
-        self.assertIsNone(annonce.find_problem(f"{title}Elle montre 500 bâtiments."))
-        self.assertIn(
-            "erreur 500", annonce.find_problem(f"{title}Elle affichait une erreur 500.")
+                self.announce(apis)
+
+                self.assertEqual(apis.sent[0][1]["body"], answer)
+
+    def test_refuses_code_notation(self):
+        """Column name, API path: both named in the problem."""
+        problem = annonce.find_problem(
+            "🔧 Corrigé : l'API\nLe ban_id revient dans /buildings/closest."
         )
+
+        self.assertIn("ban_id", problem)
+        self.assertIn("/buildings/closest", problem)
 
     def test_two_wrong_answers(self):
         """Empty then unlabelled answer: no announcement, failure titled RNB with a link in the tech room."""

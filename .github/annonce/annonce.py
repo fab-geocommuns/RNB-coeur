@@ -38,13 +38,9 @@ PULL_REQUEST_FIELD = "fr.gouv.rnb.pull_request"
 MESSAGES_TO_SEARCH = 100
 
 TITLE = re.compile(r"(🆕 Nouveau|📈 Amélioré|🔧 Corrigé) : \S.*")
-TECHNICAL_WORDS = re.compile(
-    r"\w*_\w*|\w*/\w+"
-    r"|\b(?:endpoints?|routes?|tokens?|captcha|casse|champs?|clés?|paramètres?|null|CSV"
-    r"|SMTP|WebGL|requêtes?|serveurs?|pagination|canonique|filiation|about ID"
-    r"|(?:erreur|code|HTTP) \d{3})\b",
-    re.IGNORECASE,
-)
+# Only what is never shown to a user: rnb_id, /buildings/. Whether a word is too technical
+# depends on what the site displays ("Mes clés d'API"), so prompt.txt decides it.
+CODE_NOTATION = re.compile(r"\w+_\w+|(?<![\w/:])/\w[\w/]*")
 
 
 class AnnouncementError(Exception):
@@ -198,9 +194,9 @@ def find_problem(answer: str) -> str | None:
     lines = answer.split("\n")
     if len(lines) != 2 or not TITLE.fullmatch(lines[0]):
         return "Il faut une ligne d'étiquette et de titre, puis une ligne de texte."
-    words = sorted(set(TECHNICAL_WORDS.findall(answer)))
-    if words:
-        return f"Ces mots sont trop techniques : {', '.join(words)}."
+    names = sorted(set(CODE_NOTATION.findall(answer)))
+    if names:
+        return f"Ces noms viennent du code : {', '.join(names)}."
     return None
 
 

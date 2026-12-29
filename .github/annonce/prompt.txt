@@ -28,9 +28,11 @@ Le titre est une petite phrase naturelle, avec un seul deux-points, celui de l'�
 Pour une correction, la première phrase dit ce qui n'allait pas, la deuxième ce qui se passe maintenant.
 Ne dis "avant" que si la description raconte comment c'était avant.
 
-Vocabulaire à employer :
-"l'identifiant du bâtiment" pour rnb_id ou ID ; "l'identifiant BAN de l'adresse" pour BAN ID, ban_id ou cle_interop ; "le fichier des bâtiments modifiés" pour diff ; "le contrôle anti-robot" pour captcha ; "les majuscules" pour casse ; "la suite de la liste" pour pagination ou page 2 ; "l'accès ADS (autorisations d'urbanisme)" pour groupe ou token ADS ; "Pour les utilisateurs de l'API" pour tout ce qui touche un endpoint, une route ou un champ.
-Mots interdits : tout mot avec un tiret bas ou une barre oblique, endpoint, route, token, captcha, casse, champ, clé, paramètre, null, CSV, SMTP, WebGL, requête, serveur, pagination, canonique, about ID, filiation, et tout code d'erreur.
+Les noms :
+Ce que la personne voit à l'écran (une page, un bouton, un message) garde exactement son nom, même technique : reprends celui que la description cite, sans synonyme, pour qu'elle le retrouve.
+Ce qui n'existe que dans le code, sur les serveurs ou dans les colonnes d'un fichier n'a pas de nom pour elle : ne le nomme pas et n'invente pas de nom, dis ce qu'elle voit ou peut faire.
+Le RNB écrit "ID-RNB" pour rnb_id, "identifiant BAN" pour ban_id ou BAN ID, et "le fichier des bâtiments modifiés" pour diff.
+Commence par "Pour les utilisateurs de l'API" quand le changement ne se voit que dans l'API.
 
 Trois exemples inventés, pour le style :
 "fix(tiles): 504 sur /tiles/shapes au zoom 14, ajout d'un index GIST" donne :
