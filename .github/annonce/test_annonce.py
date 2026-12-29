@@ -1,10 +1,12 @@
 import io
 import json
 import os
+import struct
 import sys
 import unittest
 import urllib.error
 from contextlib import redirect_stderr
+from email.message import Message
 from unittest.mock import patch
 
 import annonce
@@ -22,6 +24,10 @@ SETTINGS = {
     "TCHAP_TECH_ROOM_ID": "!tech:tchap.test",
 }
 VALID_ANSWER = "🔧 Corrigé : la carte <b>\nElle s'affiche de nouveau."
+PULL_REQUEST_LINK = f"https://github.com/{REPOSITORY}/pull/12"
+IMAGE = "https://github.com/user-attachments/assets/before"
+OTHER_IMAGE = "https://gist.githubusercontent.com/someone/1/raw/2/after.png"
+VIDEO = "https://github.com/user-attachments/assets/video"
 
 
 def pull(**changes):
@@ -45,17 +51,33 @@ def http_error(code):
 class FakeApis:
     """Stand for GitHub, the LLM and Tchap behind urlopen, and record the calls."""
 
-    def __init__(self, *, pulls=(), answers=(), announced=()):
+    def __init__(self, *, pulls=(), answers=(), announced=(), issues=None, files=None):
         self.pulls = list(pulls)
+        self.issues = issues or {}
+        self.files = files or {}
         self.answers = list(answers)
+        self.refused_files = []
+        self.file_content = b"content"
         self.announced = list(announced)
         self.llm_reply = None
         self.llm_payloads = []
         self.sent = []
+        self.uploaded = []
 
     def __call__(self, request, timeout):
         url = request.full_url
+        if url in self.files:
+            assert not request.headers, "no token may be sent with a download"
+            return self.reply_file(self.files[url])
+        if url == "https://tchap.test/_matrix/media/v3/upload":
+            self.uploaded.append((request.headers["Content-type"], request.data))
+            return self.reply({"content_uri": f"mxc://tchap.test/{len(self.uploaded)}"})
         payload = json.loads(request.data) if request.data else None
+        if "/issues/" in url:
+            issue = self.issues[url.removeprefix("https://api.github.com/repos/")]
+            if isinstance(issue, Exception):
+                raise issue
+            return self.reply(issue)
         if url.startswith("https://api.github.com/"):
             return self.reply(self.pulls)
         if url == "https://llm.test/v1/chat/completions":
@@ -69,8 +91,16 @@ class FakeApis:
         if "/messages?" in url:
             contents = [{annonce.PULL_REQUEST_FIELD: ref} for ref in self.announced]
             return self.reply({"chunk": [{"content": c} for c in [{}, *contents]]})
+        if payload.get("url") in self.refused_files:
+            raise http_error(403)
         self.sent.append((url, payload))
-        return self.reply({"event_id": "$1"})
+        return self.reply({"event_id": f"${len(self.sent)}"})
+
+    def reply_file(self, media_type):
+        file = io.BytesIO(self.file_content)
+        file.headers = Message()
+        file.headers["Content-Type"] = media_type
+        return file
 
     @staticmethod
     def reply(value):
@@ -110,10 +140,15 @@ class AnnouncementTest(unittest.TestCase):
 
         [(url, message)] = apis.sent
         self.assertIn("/rooms/%21annonces%3Atchap.test/send/m.room.message/", url)
-        self.assertEqual(message["body"], VALID_ANSWER.replace("\n", "\n\n"))
+        self.assertEqual(
+            message["body"],
+            VALID_ANSWER.replace("\n", "\n\n")
+            + f"\n\nDétails techniques : {PULL_REQUEST_LINK}",
+        )
         self.assertEqual(
             message["formatted_body"],
-            "<b>🔧 Corrigé : la carte &lt;b&gt;</b><br><br>Elle s&#x27;affiche de nouveau.",
+            "<b>🔧 Corrigé : la carte &lt;b&gt;</b><br><br>Elle s&#x27;affiche de nouveau."
+            f'<br><br>Détails techniques : <a href="{PULL_REQUEST_LINK}">RNB-site#12</a>',
         )
         self.assertEqual(message[annonce.PULL_REQUEST_FIELD], f"{REPOSITORY}#12")
 
@@ -173,14 +208,208 @@ class AnnouncementTest(unittest.TestCase):
         self.assertEqual(apis.sent, [])
 
     def test_dry_run(self):
-        """Dry run without any Tchap setting: text returned, nothing sent."""
-        apis = FakeApis(pulls=[pull()], answers=[VALID_ANSWER])
+        """Dry run without any Tchap setting: text, link and image returned, nothing sent."""
+        apis = FakeApis(
+            pulls=[pull(body=f"![La carte]({OTHER_IMAGE})")],
+            answers=[VALID_ANSWER, "1 : La carte"],
+        )
         for name in SETTINGS:
             if name.startswith("TCHAP_"):
                 del os.environ[name]
 
-        self.assertEqual(self.announce(apis, dry_run=True), VALID_ANSWER)
+        self.assertEqual(
+            self.announce(apis, dry_run=True),
+            f"{VALID_ANSWER}\n{PULL_REQUEST_LINK}\nLa carte : {OTHER_IMAGE}",
+        )
         self.assertEqual(apis.sent, [])
+
+    def test_links_the_twin_pull_request(self):
+        """5 mentions, one is a PR of RNB-coeur that mentions RNB-site#12 back: only that one is linked."""
+        coeur = "fab-geocommuns/RNB-coeur"
+        body = f"API : https://github.com/{coeur}/pull/7. Voir {coeur}#8, #9, {coeur}#10, {coeur}#11."
+        fork = "https://github.com/someone"
+        body += f" Copie : {fork}/RNB-coeur/pull/12."
+        apis = FakeApis(
+            pulls=[pull(body=body)],
+            answers=[VALID_ANSWER],
+            issues={
+                f"{coeur}/issues/7": {"body": PULL_REQUEST_LINK, "pull_request": {}},
+                f"{coeur}/issues/8": {"body": PULL_REQUEST_LINK},
+                f"{coeur}/issues/10": {
+                    "body": f"{PULL_REQUEST_LINK}3 et {fork}/RNB-site/pull/12",
+                    "pull_request": {},
+                },
+                f"{coeur}/issues/11": {"body": None, "pull_request": {}},
+                f"{coeur}/issues/12": {"body": PULL_REQUEST_LINK, "pull_request": {}},
+            },
+        )
+
+        self.announce(apis)
+
+        [(_, message)] = apis.sent
+        self.assertTrue(
+            message["body"].endswith(
+                f" : {PULL_REQUEST_LINK}, https://github.com/{coeur}/pull/7"
+            )
+        )
+
+    def test_twin_not_readable(self):
+        """404 on the first of 2 mentioned PRs: told in the logs, the second one is linked."""
+        coeur = "fab-geocommuns/RNB-coeur"
+        apis = FakeApis(
+            pulls=[pull(body=f"Voir {coeur}#6 et {coeur}#7")],
+            answers=[VALID_ANSWER],
+            issues={
+                f"{coeur}/issues/6": http_error(404),
+                f"{coeur}/issues/7": {"body": PULL_REQUEST_LINK, "pull_request": {}},
+            },
+        )
+
+        with redirect_stderr(io.StringIO()) as logs:
+            self.announce(apis)
+
+        self.assertIn("api.github.com répond 404", logs.getvalue())
+        self.assertTrue(apis.sent[0][1]["body"].endswith(f"{coeur}/pull/7"))
+
+    def test_sends_the_images_in_the_thread(self):
+        """Table with 2 images: captions and files sent in order in the thread of the announcement."""
+        apis = FakeApis(
+            pulls=[
+                pull(
+                    body="| Avant | Après |\n|---|---|\n"
+                    f'| <img width="4" alt="Page blanche" src="{IMAGE}" /> | ![]({OTHER_IMAGE}) |'
+                )
+            ],
+            answers=[VALID_ANSWER, "1 : Avant : page <blanche>\n2 : Après : la carte"],
+            files={IMAGE: "image/png", OTHER_IMAGE: "image/jpeg"},
+        )
+
+        self.announce(apis)
+
+        request = apis.llm_payloads[1]["messages"][1]["content"]
+        self.assertIn(
+            "| [IMAGE 1 : Page blanche] | [IMAGE 2 : sans légende] |", request
+        )
+        self.assertEqual(
+            apis.uploaded, [("image/png", b"content"), ("image/jpeg", b"content")]
+        )
+        thread = [message for _, message in apis.sent[1:]]
+        self.assertEqual(
+            [(m["msgtype"], m.get("url", m["body"])) for m in thread],
+            [
+                ("m.text", "Avant : page <blanche>"),
+                ("m.image", "mxc://tchap.test/1"),
+                ("m.text", "Après : la carte"),
+                ("m.image", "mxc://tchap.test/2"),
+            ],
+        )
+        self.assertEqual(
+            thread[0]["formatted_body"], "<b>Avant : page &lt;blanche&gt;</b>"
+        )
+        for message in thread:
+            self.assertEqual(message["m.relates_to"]["rel_type"], "m.thread")
+            self.assertEqual(message["m.relates_to"]["event_id"], "$1")
+        self.assertEqual(len({url for url, _ in apis.sent}), 5)
+
+    def test_sends_a_video(self):
+        """Video address alone on a line, with Windows line endings: sent as a video."""
+        apis = FakeApis(
+            pulls=[pull(body=f"Démonstration :\r\n\r\n{VIDEO}\r\n")],
+            answers=[VALID_ANSWER, "1 : La carte se déplace"],
+            files={VIDEO: "video/mp4"},
+        )
+
+        self.announce(apis)
+
+        self.assertEqual(apis.sent[2][1]["msgtype"], "m.video")
+        self.assertEqual(
+            apis.sent[2][1]["info"], {"mimetype": "video/mp4", "size": len(b"content")}
+        )
+
+    def test_sends_the_size_of_a_png(self):
+        """PNG of 300 by 477: both numbers sent, otherwise the mobile application crops the image."""
+        apis = FakeApis(
+            pulls=[pull(body=f"![]({IMAGE})")],
+            answers=[VALID_ANSWER, "1 : La carte"],
+            files={IMAGE: "image/png"},
+        )
+        apis.file_content = (
+            b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", 300, 477) + b"..."
+        )
+
+        self.announce(apis)
+
+        info = apis.sent[2][1]["info"]
+        self.assertEqual((info.get("w"), info.get("h")), (300, 477))
+
+    def test_file_too_large_for_tchap(self):
+        """Video of 20 MB and 1 byte: not uploaded, its caption and its link in the thread instead."""
+        apis = FakeApis(
+            pulls=[pull(body=VIDEO)],
+            answers=[VALID_ANSWER, "1 : La carte se déplace"],
+            files={VIDEO: "video/mp4"},
+        )
+        apis.file_content = bytes(20 * 1024 * 1024 + 1)
+
+        result = self.announce(apis)
+
+        self.assertEqual(apis.uploaded, [])
+        [_, (_, message)] = apis.sent
+        self.assertEqual(message["body"], f"La carte se déplace\n{VIDEO}")
+        self.assertIn(
+            f'<a href="{VIDEO}">Ouvrir la vidéo</a>', message["formatted_body"]
+        )
+        self.assertEqual(message["m.relates_to"]["event_id"], "$1")
+        self.assertIn("images envoyées : 1.", result)
+
+    def test_no_image_to_send(self):
+        """Image hosted elsewhere, or answer AUCUNE: the announcement alone."""
+        cases = {
+            "https://img.shields.io/badge.png": [VALID_ANSWER],
+            OTHER_IMAGE: [VALID_ANSWER, "AUCUNE"],
+        }
+        for address, answers in cases.items():
+            with self.subTest(address):
+                apis = FakeApis(pulls=[pull(body=f"![]({address})")], answers=answers)
+
+                self.announce(apis)
+
+                self.assertEqual(len(apis.sent), 1)
+                self.assertEqual(apis.answers, [])
+
+    def test_failure_on_an_image(self):
+        """Unknown image number, or a file that is not an image: announcement kept, nothing in the thread."""
+        cases = {
+            "2 : La carte": "le choix des images ne convient pas",
+            "1 : La carte": "un fichier est de type text/html",
+        }
+        for answer, reason in cases.items():
+            with self.subTest(answer):
+                apis = FakeApis(
+                    pulls=[pull(body=f"![]({IMAGE})")],
+                    answers=[VALID_ANSWER, answer],
+                    files={IMAGE: "text/html"},
+                )
+
+                result = self.announce(apis)
+
+                self.assertIn(
+                    f"est annoncée, images envoyées : 0, puis {reason}", result
+                )
+                self.assertEqual(len(apis.sent), 1)
+
+    def test_failure_after_the_first_image(self):
+        """Second of 2 images refused by Tchap: the result says that one image was sent."""
+        apis = FakeApis(
+            pulls=[pull(body=f"![]({IMAGE}) ![]({OTHER_IMAGE})")],
+            answers=[VALID_ANSWER, "1 : L'accueil\n2 : La carte"],
+            files={IMAGE: "image/png", OTHER_IMAGE: "image/png"},
+        )
+        apis.refused_files = ["mxc://tchap.test/2"]
+
+        result = self.announce(apis)
+
+        self.assertIn("images envoyées : 1, puis tchap.test répond 403", result)
 
     def test_rewrites_a_technical_text(self):
         """Text with rnb_id, then a clean one: the LLM is told the word, the clean one is sent."""
