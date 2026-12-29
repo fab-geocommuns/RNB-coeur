@@ -5,18 +5,13 @@ from api_alpha.permissions import (
     RollbackPermission,
 )
 from batid.models import UserProfile
+from batid.services.api_keys import ApiKeyOrigin, create_api_key
 from django.contrib.auth.models import Group, User
-from rest_framework.authtoken.models import Token
 
 
 class UserProfileFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = UserProfile
-
-
-class TokenFactory(factory.django.DjangoModelFactory):
-    class Meta:
-        model = Token
 
 
 class UserFactory(factory.django.DjangoModelFactory):
@@ -30,7 +25,15 @@ class UserFactory(factory.django.DjangoModelFactory):
     password = factory.Faker("password")
 
     profile = factory.RelatedFactory(UserProfileFactory, factory_related_name="user")
-    token = factory.RelatedFactory(TokenFactory, factory_related_name="user")
+
+
+def create_api_key_for(user: User) -> str:
+    """Create an API key for the user, without the owner email, and return its
+    clear value."""
+    _, key = create_api_key(
+        user=user, name="Clé de test", origin=ApiKeyOrigin.SITE, notify_owner=False
+    )
+    return key
 
 
 class ContributorUserFactory(UserFactory):

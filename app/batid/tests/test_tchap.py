@@ -309,7 +309,8 @@ class NotifyTech(TestCase):
         launch messages titled "hello" with one "Départements" detail.
         Expected: one PUT per message on the Matrix send endpoint of the room, with
         the bearer token, a unique transaction id and a m.text payload: plain text
-        body and HTML formatted_body, level dot then bold title, one line per detail.
+        body and HTML formatted_body, level dot, RNB, then title, in bold, one line
+        per detail.
         """
         put_mock.return_value.status_code = 200
 
@@ -334,9 +335,9 @@ class NotifyTech(TestCase):
             first.kwargs["json"],
             {
                 "msgtype": "m.text",
-                "body": "🔵 hello\nDépartements : 01 à 976",
+                "body": "🔵 RNB · hello\nDépartements : 01 à 976",
                 "format": "org.matrix.custom.html",
-                "formatted_body": "<b>🔵 hello</b><br>Départements : 01 à 976",
+                "formatted_body": "<b>🔵 RNB · hello</b><br>Départements : 01 à 976",
             },
         )
         self.assertEqual(
@@ -412,11 +413,11 @@ class NotifyTech(TestCase):
         payload = put_mock.call_args.kwargs["json"]
         self.assertEqual(
             payload["body"],
-            "🔴 <script>title</script>\nZone : a & b\nline 1 <script>\nline 2 & co",
+            "🔴 RNB · <script>title</script>\nZone : a & b\nline 1 <script>\nline 2 & co",
         )
         self.assertEqual(
             payload["formatted_body"],
-            "<b>🔴 &lt;script&gt;title&lt;/script&gt;</b><br>Zone : a &amp; b"
+            "<b>🔴 RNB · &lt;script&gt;title&lt;/script&gt;</b><br>Zone : a &amp; b"
             "<pre><code>line 1 &lt;script&gt;\nline 2 &amp; co</code></pre>",
         )
         self.assertNotIn("<script>", payload["formatted_body"])
@@ -478,8 +479,8 @@ class NotifyTech(TestCase):
         )
 
         payload = put_mock.call_args.kwargs["json"]
-        self.assertEqual(payload["body"], "🟢 hello\nNom : a<b>&c\nZone : x<y")
+        self.assertEqual(payload["body"], "🟢 RNB · hello\nNom : a<b>&c\nZone : x<y")
         self.assertEqual(
             payload["formatted_body"],
-            "<b>🟢 hello</b><br>Nom : <code>a&lt;b&gt;&amp;c</code><br>Zone : x&lt;y",
+            "<b>🟢 RNB · hello</b><br>Nom : <code>a&lt;b&gt;&amp;c</code><br>Zone : x&lt;y",
         )

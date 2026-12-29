@@ -3,6 +3,8 @@ from collections import Counter, defaultdict
 from typing import Any
 
 from batid.models import City, Organization, UserProfile
+from batid.services.api_keys import ApiKeyOrigin, create_api_key
+from batid.services.mfa import PARIS_TZ
 from batid.services.organization import lock_organization_memberships
 from batid.utils.constants import ADS_GROUP_NAME
 from django.contrib.auth.models import Group, User
@@ -12,7 +14,6 @@ from django.db.models.functions import Lower
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from rest_framework import serializers
-from rest_framework.authtoken.models import Token
 from rest_framework.permissions import BasePermission
 from rest_framework.request import Request
 from rest_framework.views import APIView
@@ -154,7 +155,7 @@ def _organization_named(*, name: str, defaults: dict) -> Organization:
 
 
 def _create_ads_user(ads_user: dict) -> dict:
-    """Create the user, its ADS group membership, organization and token."""
+    """Create the user, its ADS group membership, organization and API key."""
     user = User.objects.create(
         username=ads_user["username"],
         email=ads_user["email"],
@@ -174,14 +175,23 @@ def _create_ads_user(ads_user: dict) -> dict:
     profile.organization = organization
     profile.save(update_fields=["organization"])
 
-    token, _ = Token.objects.get_or_create(user=user)
-
     return {
         "username": user.username,
         "organization_name": ads_user["organization_name"],
         "email": user.email,
-        "token": token.key,
+        "token": _create_ads_key(user),
     }
+
+
+def _create_ads_key(user: User) -> str:
+    """A new key for each ADS access: the account's other keys keep working. Its
+    owner is emailed only if the batch commits."""
+    _, key = create_api_key(
+        user=user,
+        name=f"Accès ADS du {timezone.localdate(timezone=PARIS_TZ):%d/%m/%Y}",
+        origin=ApiKeyOrigin.RNB_TEAM,
+    )
+    return key
 
 
 def _add_managed_cities(*, organization: Organization, codes: list[str]) -> list[str]:
@@ -221,13 +231,11 @@ def _grant_ads_to_account(*, user: User, ads_user: dict) -> dict:
     added = _add_managed_cities(
         organization=organization, codes=ads_user["organization_managed_cities"]
     )
-    token, _ = Token.objects.get_or_create(user=user)
-
     return {
         "username": user.username,
         "email": user.email,
         "organization_name": organization.name,
-        "token": token.key,
+        "token": _create_ads_key(user),
         "added_managed_cities": added,
     }
 

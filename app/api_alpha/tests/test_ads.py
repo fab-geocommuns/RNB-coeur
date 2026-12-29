@@ -7,13 +7,16 @@ from unittest import mock
 from api_alpha.endpoints.ads import create_token
 from batid.models import (
     ADS,
+    ApiKey,
     Building,
     BuildingADS,
     Organization,
     ProConnectIdentity,
     UserProfile,
 )
+from batid.services.api_keys import hash_key
 from batid.services.organization import link_user_to_organization
+from batid.tests.factories.users import create_api_key_for
 from batid.tests.helpers import (
     create_cenac,
     create_from_geojson_feature,
@@ -30,7 +33,6 @@ from django.contrib.gis.geos import GEOSGeometry
 from django.db import connection
 from django.test import TransactionTestCase
 from django.urls import reverse
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 
@@ -43,8 +45,7 @@ class ADSEnpointsWithBadAuthTest(APITestCase):
         user = User.objects.create_user(
             first_name="Marcel", last_name="Grenoble", username="grenoble_master"
         )
-        token = Token.objects.create(user=user)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + create_api_key_for(user))
 
         # Add permission
         group, _ = Group.objects.get_or_create(name=ADS_GROUP_NAME)
@@ -992,7 +993,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
         )
         self.assertEqual(r.status_code, 401)
 
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token)
         r = self.client.post(
             "/api/alpha/ads/token/", data=data, content_type="application/json"
         )
@@ -1013,7 +1014,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
         email = "test@exemple.fr"
         organization_name = "TempOrg"
         organization_managed_cities = ["38185"]
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token_superuser.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token_superuser)
         r = self.client.post(
             "/api/alpha/ads/token/",
             data=json.dumps(
@@ -1072,18 +1073,24 @@ class ADSEndpointsWithAuthTest(APITestCase):
         self.assertEqual("jane@exemple.fr", jane.email)
         self.assertTrue(jane.groups.filter(name="ADS").exists())
         self.assertFalse(jane.has_usable_password())
-        self.assertEqual(r_data[1]["token"], Token.objects.get(user=jane).key)
+        self.assertTrue(
+            ApiKey.objects.filter(
+                user=jane, digest=hash_key(r_data[1]["token"])
+            ).exists()
+        )
 
         # Check Organization in DB
         temp_org = Organization.objects.get(name=organization_name)
         self.assertEqual(organization_managed_cities, temp_org.managed_cities)
 
-        # Check Token in DB
-        token = Token.objects.get(user=john)
-        self.assertEqual(r_data[0]["token"], token.key)
+        # Check the API key in DB
+        token = r_data[0]["token"]
+        self.assertTrue(
+            ApiKey.objects.filter(user=john, digest=hash_key(token)).exists()
+        )
 
-        # Create an ADS with this new user/token
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+        # Create an ADS with this new user/key
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + token)
         data = {
             "file_number": "ADS-TEST-RIGHT-42",
             "decided_at": "2020-03-18",
@@ -1104,7 +1111,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
         self.assertEqual(r.status_code, 201)
 
     def _post_ads_users(self, json_users):
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token_superuser.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token_superuser)
         return self.client.post(
             "/api/alpha/ads/token/",
             data=json.dumps(json_users),
@@ -1133,14 +1140,13 @@ class ADSEndpointsWithAuthTest(APITestCase):
         )
         user.groups.add(contributors)
         UserProfile.objects.create(user=user, organization=organization)
-        Token.objects.create(user=user)
         return user
 
     def test_ads_create_user_existing_username(self):
         """
         Input: batch with a new valid user (alice) and an existing one (johndoe).
         Expected: 400 listing johndoe in existing_usernames; nothing written: alice and
-        TempOrg do not exist, johndoe keeps its token and its organization Test Org.
+        TempOrg do not exist, johndoe gets no new API key and keeps its organization Test Org.
         """
         r = self._post_ads_users(
             [self._ads_user(username="alice"), self._ads_user(username="johndoe")]
@@ -1150,7 +1156,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
         self.assertEqual(r.json(), {"errors": {"existing_usernames": ["johndoe"]}})
         self.assertFalse(User.objects.filter(username="alice").exists())
         self.assertFalse(Organization.objects.filter(name="TempOrg").exists())
-        self.assertEqual(Token.objects.get(user=self.user).key, self.token.key)
+        self.assertEqual(ApiKey.objects.filter(user=self.user).count(), 1)
         self.assertEqual(
             UserProfile.objects.get(user=self.user).organization.name, "Test Org"
         )
@@ -1334,15 +1340,15 @@ class ADSEndpointsWithAuthTest(APITestCase):
         without codes, as after a ProConnect signup); a superuser posts her email in lower
         case with username "marie.dupont@agglo.fr", org "Ignored Org" and 38185.
         Expected: 200, no created user, marie.agglo in updated_users with her stored email,
-        her org, her existing token and 38185 added; no new user nor "Ignored Org"; she is
-        in the ADS and contributors groups with her password kept; her token creates an ADS
-        in Grenoble.
+        her org, a new API key and 38185 added; no new user nor "Ignored Org"; she is
+        in the ADS and contributors groups with her password kept; the new key creates an
+        ADS in Grenoble and the key she had before still works.
         """
         agglo = Organization.objects.create(name="Agglo")
         marie = self._existing_account(
             username="marie.agglo", email="Marie.Dupont@Agglo.fr", organization=agglo
         )
-        marie_token = Token.objects.get(user=marie).key
+        marie_previous_key = create_api_key_for(marie)
         user_count = User.objects.count()
 
         r = self._post_ads_users(
@@ -1367,12 +1373,14 @@ class ADSEndpointsWithAuthTest(APITestCase):
                         # create_user lowercases the domain only.
                         "email": "Marie.Dupont@agglo.fr",
                         "organization_name": "Agglo",
-                        "token": marie_token,
+                        "token": mock.ANY,
                         "added_managed_cities": ["38185"],
                     }
                 ],
             },
         )
+        marie_token = r.json()["updated_users"][0]["token"]
+        self.assertNotEqual(marie_token, marie_previous_key)
         self.assertEqual(User.objects.count(), user_count)
         self.assertFalse(User.objects.filter(username="marie.dupont@agglo.fr").exists())
         self.assertFalse(Organization.objects.filter(name="Ignored Org").exists())
@@ -1407,13 +1415,18 @@ class ADSEndpointsWithAuthTest(APITestCase):
         )
         self.assertEqual(r.status_code, 201)
 
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + marie_previous_key)
+        self.assertEqual(
+            self.client.get("/api/alpha/auth/mfa/status/").status_code, 200
+        )
+
     def test_ads_token_existing_email_adds_cities_union(self):
         """
         Input: account whose org manages ["38185", "33118"]; posts its email with
         ["33118", "75056", "75056"], then the same batch again.
         Expected: first call adds only ["75056"] and the org stores
-        ["38185", "33118", "75056"]; second call adds [], org unchanged; both return the
-        token the account had before.
+        ["38185", "33118", "75056"]; second call adds [], org unchanged; each returns a
+        new API key, and the first one still works after the second call.
         """
         org = Organization.objects.create(
             name="Agglo", managed_cities=["38185", "33118"]
@@ -1421,7 +1434,6 @@ class ADSEndpointsWithAuthTest(APITestCase):
         account = self._existing_account(
             username="marie.agglo", email="marie@agglo.fr", organization=org
         )
-        token = Token.objects.get(user=account).key
         batch = [
             {
                 "username": "marie@agglo.fr",
@@ -1442,8 +1454,13 @@ class ADSEndpointsWithAuthTest(APITestCase):
         self.assertEqual(second.json()["updated_users"][0]["added_managed_cities"], [])
         org.refresh_from_db()
         self.assertEqual(org.managed_cities, ["38185", "33118", "75056"])
-        self.assertEqual(first.json()["updated_users"][0]["token"], token)
-        self.assertEqual(second.json()["updated_users"][0]["token"], token)
+        first_key = first.json()["updated_users"][0]["token"]
+        second_key = second.json()["updated_users"][0]["token"]
+        self.assertNotEqual(first_key, second_key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + first_key)
+        self.assertEqual(
+            self.client.get("/api/alpha/auth/mfa/status/").status_code, 200
+        )
 
     def test_ads_token_existing_email_without_organization(self):
         """
@@ -1489,7 +1506,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
             ),
             {new_agglo.id},
         )
-        self.assertTrue(Token.objects.filter(user=paul).exists())
+        self.assertTrue(ApiKey.objects.filter(user=paul).exists())
 
     def test_ads_token_existing_email_username_of_other_account(self):
         """
@@ -1712,7 +1729,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
         Input: batch with alice (valid email) and bob (empty email, johndoe's email is
         empty too).
         Expected: 400 with an email error on bob's entry only; neither alice nor bob nor
-        TempOrg is created; johndoe keeps his organization Test Org and his token.
+        TempOrg is created; johndoe keeps his organization Test Org and gets no new API key.
         """
         r = self._post_ads_users(
             [
@@ -1728,7 +1745,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
         )
         self.assertFalse(User.objects.filter(username__in=["alice", "bob"]).exists())
         self.assertFalse(Organization.objects.filter(name="TempOrg").exists())
-        self.assertEqual(Token.objects.get(user=self.user).key, self.token.key)
+        self.assertEqual(ApiKey.objects.filter(user=self.user).count(), 1)
         self.assertEqual(
             UserProfile.objects.get(user=self.user).organization.name, "Test Org"
         )
@@ -1956,8 +1973,8 @@ class ADSEndpointsWithAuthTest(APITestCase):
         profile, _ = UserProfile.objects.get_or_create(user=self.user)
         profile.organization = org
         profile.save(update_fields=["organization"])
-        self.token = Token.objects.create(user=self.user)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
+        self.token = create_api_key_for(self.user)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token)
 
         # Add John to a group and add all permissions on ADS to this group
         group, created = Group.objects.get_or_create(name=ADS_GROUP_NAME)
@@ -1980,7 +1997,7 @@ class ADSEndpointsWithAuthTest(APITestCase):
         profile, _ = UserProfile.objects.get_or_create(user=self.superuser)
         profile.organization = org
         profile.save(update_fields=["organization"])
-        self.token_superuser = Token.objects.create(user=self.superuser)
+        self.token_superuser = create_api_key_for(self.superuser)
 
 
 class ADSEnpointsNoAuthTest(APITestCase):

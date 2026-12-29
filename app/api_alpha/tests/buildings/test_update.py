@@ -12,12 +12,11 @@ from batid.models import (
     SummerChallenge,
     Trophy,
 )
-from batid.tests.factories.users import ContributorUserFactory
+from batid.tests.factories.users import ContributorUserFactory, create_api_key_for
 from batid.tests.helpers import addresses_cle_interop
 from django.contrib.gis.geos import GEOSGeometry
 from django.db import connections
 from django.test import override_settings
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient, APITestCase, APITransactionTestCase
 
 
@@ -26,8 +25,9 @@ class BuildingPatchTest(APITestCase):
         self.user = ContributorUserFactory(
             first_name="Robert", last_name="Dylan", username="bob"
         )
-        token = Token.objects.get(user=self.user)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+        self.client.credentials(
+            HTTP_AUTHORIZATION="Token " + create_api_key_for(self.user)
+        )
 
         self.rnb_id = "XXXXYYYYZZZZ"
         self.building = Building.objects.create(
@@ -689,8 +689,9 @@ class BuildingPatchValidateTest(APITestCase):
             first_name="Robert", last_name="Dylan", username="bob"
         )
         self.other_user = ContributorUserFactory(username="other")
-        token = Token.objects.get(user=self.user)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+        self.client.credentials(
+            HTTP_AUTHORIZATION="Token " + create_api_key_for(self.user)
+        )
 
         self.rnb_id = "XXXXYYYYZZZZ"
         self.building = Building.objects.create(
@@ -900,7 +901,7 @@ class ConcurrentDeactivationTest(APITransactionTestCase):
         self.user = ContributorUserFactory(
             first_name="Robert", last_name="Dylan", username="bob"
         )
-        self.token = Token.objects.get(user=self.user).key
+        self.token = create_api_key_for(self.user)
 
         self.rnb_id = "XXXXYYYYZZZZ"
         self.building = Building.objects.create(

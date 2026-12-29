@@ -1,9 +1,12 @@
 import uuid
 
 from batid.models import EventAnnotation
-from batid.tests.factories.users import ContributorUserFactory, ReviewerUserFactory
+from batid.tests.factories.users import (
+    ContributorUserFactory,
+    ReviewerUserFactory,
+    create_api_key_for,
+)
 from batid.tests.helpers import create_default_bdg
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 
@@ -16,8 +19,7 @@ class EventAnnotationViewTest(APITestCase):
     # ----- helpers -----
 
     def _auth(self, user):
-        token = Token.objects.get(user=user)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + token.key)
+        self.client.credentials(HTTP_AUTHORIZATION="Token " + create_api_key_for(user))
 
     def _create_edition(self, rnb_id, event_user=None):
         """Create a building carrying a fresh event_id and return that event_id."""
