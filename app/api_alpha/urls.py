@@ -1,6 +1,15 @@
 from api_alpha.endpoints.ads.create_token import CreateAdsTokenView
+from api_alpha.endpoints.auth.api_keys import (
+    MyApiKeysView,
+    MyApiKeyView,
+    MySandboxApiKeysView,
+    MySandboxApiKeyView,
+    SandboxUserApiKeysView,
+    SandboxUserApiKeyView,
+)
 from api_alpha.endpoints.auth.captcha_challenge import CaptchaChallengeView
 from api_alpha.endpoints.auth.create_user import CreateUserView
+from api_alpha.endpoints.auth.logout import SessionCheckView, SessionLogoutView
 from api_alpha.endpoints.auth.mfa import (
     MFABackupCodesView,
     MFAConfirmView,
@@ -71,8 +80,6 @@ from api_alpha.views import (
     BuildingGuessView,
     ChangePassword,
     DiffusionDatabaseView,
-    GetCurrentUserTokens,
-    GetUserToken,
     MergeBuildings,
     OrganizationView,
     RequestPasswordReset,
@@ -160,8 +167,21 @@ urlpatterns: list[URLPattern | URLResolver] = [
     path("login/", RNBAuthToken.as_view()),
     path("auth/users/", CreateUserView.as_view()),
     path("auth/captcha/challenge/", CaptchaChallengeView.as_view()),
-    path("auth/users/me/tokens", GetCurrentUserTokens.as_view()),
-    path("auth/users/<str:user_email_b64>/token", GetUserToken.as_view()),
+    path("auth/logout/", SessionLogoutView.as_view()),
+    path("auth/session/", SessionCheckView.as_view()),
+    # "me" routes first: the sandbox routes below would match them
+    path("auth/users/me/api_keys/", MyApiKeysView.as_view()),
+    path("auth/users/me/api_keys/<int:key_id>/", MyApiKeyView.as_view()),
+    path("auth/users/me/sandbox_api_keys/", MySandboxApiKeysView.as_view()),
+    path(
+        "auth/users/me/sandbox_api_keys/<int:key_id>/",
+        MySandboxApiKeyView.as_view(),
+    ),
+    path("auth/users/<str:user_email_b64>/api_keys/", SandboxUserApiKeysView.as_view()),
+    path(
+        "auth/users/<str:user_email_b64>/api_keys/<int:key_id>/",
+        SandboxUserApiKeyView.as_view(),
+    ),
     path("auth/activate/<str:user_id_b64>/<str:token>/", ActivateUser.as_view()),
     path("auth/reset_password/", RequestPasswordReset.as_view()),
     path(

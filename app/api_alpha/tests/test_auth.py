@@ -1,17 +1,19 @@
 import base64
-import json
+import logging
 from unittest import mock
 
-from api_alpha.utils.sandbox_client import SandboxClientError
+import requests
+from api_alpha.utils.sandbox_client import _api_keys_path
 from batid.services.user import _b64_to_int, _int_to_b64, get_user_id_b64
-from batid.tests.factories.users import ContributorUserFactory, UserFactory
-from batid.utils.constants import ADS_GROUP_NAME
-from django.contrib.auth.models import Group, User
+from batid.tests.factories.users import ContributorUserFactory
+from batid.tests.helpers import capture_console
+from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
 from django.core.cache import cache
+from django.db import IntegrityError, transaction
 from django.test import override_settings
+from knox.models import AuthToken
 from nanoid import generate
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 from rest_framework_tracking.models import APIRequestLog
 
@@ -27,39 +29,37 @@ class ADSEnpointsNoAuthTest(APITestCase):
 
         self.login = "bill"
         self.password = "billIsTheGoat"
-        self.token = None
         self.email = "bill@bill.com"
 
     def setUp(self) -> None:
-        u = User.objects.create_user(
+        User.objects.create_user(
             username=self.login, email=self.email, password=self.password
         )
-        t = Token.objects.create(user=u)
-        self.token = t.key
+
+    def assert_new_session(self, response):
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["token"].startswith("session_"))
 
     def test_correct_creds(self):
         data = {"username": self.login, "password": self.password}
         response = self.client.post("/api/alpha/login/", data)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["token"], self.token)
+        self.assert_new_session(response)
 
     def test_correct_creds_with_email(self):
         # user wants to connect with his mail
         data = {"username": self.email, "password": self.password}
         response = self.client.post("/api/alpha/login/", data)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["token"], self.token)
+        self.assert_new_session(response)
 
     def test_correct_creds_with_email_in_another_case(self):
         """
         Input: login with "BILL@Bill.com" for the account whose email is
         "bill@bill.com", with the right password.
-        Expected: 200 and the account's token.
+        Expected: 200 and a new session id.
         """
         data = {"username": "BILL@Bill.com", "password": self.password}
         response = self.client.post("/api/alpha/login/", data)
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["token"], self.token)
+        self.assert_new_session(response)
 
     def test_wrong_creds(self):
         data = {"username": "wrong", "password": "wrong"}
@@ -323,282 +323,115 @@ class ForgottenPasswordThrottling(APITestCase):
         self.assertEqual(code_404, 10)
 
 
-class GetCurrentUserTokensTest(APITestCase):
-    def setUp(self):
-        self.user = ContributorUserFactory(
-            username="testuserwithtoken",
-            password="testpassword",
-            email="testuserwithtoken@example.test",
-        )
-        self.token = Token.objects.get(user=self.user)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
-
-    @override_settings(HAS_SANDBOX="true")
-    @mock.patch("api_alpha.utils.sandbox_client.SandboxClient.get_user_token")
-    def test_get_user_token_with_sandbox_token(self, mock_get_user_token):
-        mock_get_user_token.return_value = "sandbox_token"
-
-        response = self.client.get(
-            f"/api/alpha/auth/users/me/tokens",
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["production_token"], self.token.key)
-        self.assertEqual(response.data["sandbox_token"], "sandbox_token")
-
-    @override_settings(HAS_SANDBOX="true")
-    @mock.patch("api_alpha.utils.sandbox_client.SandboxClient.get_user_token")
-    def test_get_user_token_without_sandbox_token(self, mock_get_user_token):
-        mock_get_user_token.side_effect = SandboxClientError("test")
-
-        response = self.client.get(
-            f"/api/alpha/auth/users/me/tokens",
-            HTTP_AUTHORIZATION="Token " + self.token.key,
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["production_token"], self.token.key)
-        self.assertEqual(response.data["sandbox_token"], None)
-
-
-class GetCurrentUserTokensOutsideContributorsTest(APITestCase):
-    """Any authenticated account can read its own tokens, whatever its groups.
-    Write routes keep their own group checks."""
-
-    def setUp(self):
-        self.user = UserFactory()
-        self.token = Token.objects.get(user=self.user)
-
-    @override_settings(HAS_SANDBOX=False)
-    def test_account_without_group_gets_its_token(self):
-        """Account in no group asks for its tokens: 200 with its production token."""
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
-
-        response = self.client.get("/api/alpha/auth/users/me/tokens")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["production_token"], self.token.key)
-        self.assertEqual(response.data["sandbox_token"], None)
-
-    @override_settings(HAS_SANDBOX=False)
-    def test_ads_only_account_gets_its_token(self):
-        """Account in the ADS group only asks for its tokens: 200 with its token."""
-        ads_group, _ = Group.objects.get_or_create(name=ADS_GROUP_NAME)
-        self.user.groups.add(ads_group)
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
-
-        response = self.client.get("/api/alpha/auth/users/me/tokens")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["production_token"], self.token.key)
-
-    @override_settings(HAS_SANDBOX=True)
-    @mock.patch("api_alpha.utils.sandbox_client.SandboxClient.get_user_token")
-    def test_response_is_scoped_to_the_caller(self, mock_get_token):
-        """Two accounts, the first one asks for its tokens: 200 with its own
-        production token, and the sandbox is queried with its own email only."""
-        other_user = ContributorUserFactory(
-            username="other_user", email="other_user@example.test"
-        )
-        other_token = Token.objects.get(user=other_user)
-        mock_get_token.return_value = "sandbox_token"
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
-
-        response = self.client.get("/api/alpha/auth/users/me/tokens")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["production_token"], self.token.key)
-        self.assertNotEqual(response.data["production_token"], other_token.key)
-        mock_get_token.assert_called_once_with(self.user.email)
-
-    def test_anonymous_request_is_refused(self):
-        """Request without credentials: 401."""
-        response = self.client.get("/api/alpha/auth/users/me/tokens")
-
-        self.assertEqual(response.status_code, 401)
-
-    @override_settings(HAS_SANDBOX=True)
-    @mock.patch("api_alpha.utils.sandbox_client.SandboxClient.get_user_token")
-    def test_account_missing_from_sandbox_gets_no_sandbox_token(self, mock_get_token):
-        """Account unknown to the sandbox (404): 200 without a sandbox token."""
-        mock_get_token.side_effect = SandboxClientError(
-            "not found", status_code=404, body=""
-        )
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
-
-        response = self.client.get("/api/alpha/auth/users/me/tokens")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["sandbox_token"], None)
-
-    def test_account_without_group_still_cannot_edit_a_building(self):
-        """Account in no group patches a building: 403."""
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
-
-        response = self.client.patch(
-            "/api/alpha/buildings/AAAABBBBCCCC/",
-            data=json.dumps({"is_active": False, "comment": "x"}),
-            content_type="application/json",
-        )
-
-        self.assertEqual(response.status_code, 403)
-
-
-class GetUserTokenTest(APITestCase):
-    def setUp(self):
-        self.user = ContributorUserFactory(
-            username="testuserwithtoken",
-            password="testpassword",
-            email="testuserwithtoken@example.test",
-        )
-        self.token = Token.objects.get(user=self.user)
-        self.user_without_token = User.objects.create_user(
-            username="testuserwithouttoken",
-            password="testpassword",
-            email="testuserwithouttoken@example.test",
-        )
-
-    def test_get_user_token_not_in_sandbox(self):
-        with self.settings(ENVIRONMENT="production"):
-            response = self.client.get(
-                f"/api/alpha/auth/users/{base64.b64encode(self.user.email.encode('utf-8')).decode('utf-8')}/token"
-            )
-            self.assertEqual(response.status_code, 404)
-
-    def test_get_user_token_in_sandbox_with_wrong_secret_token(self):
-        with self.settings(
-            ENVIRONMENT="sandbox",
-        ):
-            response = self.client.get(
-                f"/api/alpha/auth/users/{base64.b64encode(self.user.email.encode('utf-8')).decode('utf-8')}/token",
-                HTTP_AUTHORIZATION="Bearer ",
-            )
-            self.assertEqual(response.status_code, 401)
-
-        with self.settings(
-            ENVIRONMENT="sandbox",
-            SANDBOX_SECRET_TOKEN="right_token",
-        ):
-            response = self.client.get(
-                f"/api/alpha/auth/users/{base64.b64encode(self.user.email.encode('utf-8')).decode('utf-8')}/token",
-                HTTP_AUTHORIZATION="Bearer wrong_token",
-            )
-            self.assertEqual(response.status_code, 401)
-
-    def test_get_user_token_in_sandbox_with_right_secret_token(self):
-        with self.settings(
-            ENVIRONMENT="sandbox",
-            SANDBOX_SECRET_TOKEN="right_token",
-        ):
-            response = self.client.get(
-                f"/api/alpha/auth/users/{base64.b64encode(self.user.email.encode('utf-8')).decode('utf-8')}/token",
-                HTTP_AUTHORIZATION="Bearer right_token",
-            )
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.data["token"], self.token.key)
-
-    def test_get_user_token_in_sandbox_with_right_secret_token_but_no_token(self):
-        with self.settings(
-            ENVIRONMENT="sandbox",
-            SANDBOX_SECRET_TOKEN="right_token",
-        ):
-            response = self.client.get(
-                f"/api/alpha/auth/users/{base64.b64encode(self.user_without_token.email.encode('utf-8')).decode('utf-8')}/token",
-                HTTP_AUTHORIZATION="Bearer right_token",
-            )
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.data["token"], None)
-
-
-class UnmirroredSandboxAccountTest(APITestCase):
-    """A production account that was never mirrored to the sandbox used to fail
-    twice over: the sandbox answered 500 on a plain "no such user", and
-    production swallowed the error whole. The sandbox now answers 404, and
-    production reports the gap instead of hiding it.
-    """
+class ContainerLogsTest(APITestCase):
+    """What the console handler writes: neither the e-mail nor its base64 form."""
 
     def setUp(self):
         self.user = ContributorUserFactory(
-            username="mirrored",
-            password="testpassword",
-            email="mirrored@example.test",
+            username="logged", email="logged@example.test"
         )
-        self.token = Token.objects.get(user=self.user)
+        _, self.session_id = AuthToken.objects.create(user=self.user)
+        self.email_b64 = base64.b64encode(self.user.email.encode()).decode()
+        self.console = capture_console(self)
 
-    def _sandbox_token_url(self, email):
-        encoded = base64.b64encode(email.encode("utf-8")).decode("utf-8")
-        return f"/api/alpha/auth/users/{encoded}/token"
+    def _logs_without_email(self) -> str:
+        logs = self.console.getvalue()
+        self.assertNotIn(self.user.email, logs)
+        self.assertNotIn(self.email_b64.rstrip("="), logs)
+        return logs
 
-    def test_sandbox_finds_the_account_by_email_in_another_case(self):
+    def _get_my_sandbox_keys(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.session_id}")
+        return self.client.get("/api/alpha/auth/users/me/sandbox_api_keys/")
+
+    @override_settings(HAS_SANDBOX=True, SANDBOX_URL="https://sandbox.example.test")
+    def test_sandbox_errors(self):
         """
-        Input: the sandbox account has the email "mirrored@example.test"; its token is
-        requested with "Mirrored@Example.test".
-        Expected: 200 and the account's token.
+        Input: a user asks for their sandbox keys, the sandbox answers 500, then
+        404 no_sandbox_account.
+        Expected: 502 then 404, both log messages name the user by id.
         """
-        with self.settings(ENVIRONMENT="sandbox", SANDBOX_SECRET_TOKEN="right_token"):
-            response = self.client.get(
-                self._sandbox_token_url("Mirrored@Example.test"),
-                HTTP_AUTHORIZATION="Bearer right_token",
-            )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["token"], self.token.key)
+        for status, expected in ((500, 502), (404, 404)):
+            answer = requests.Response()
+            answer.status_code = status
+            answer._content = b'{"error": "no_sandbox_account"}'
+            with mock.patch(
+                "api_alpha.utils.sandbox_client.requests.request", return_value=answer
+            ):
+                self.assertEqual(self._get_my_sandbox_keys().status_code, expected)
 
-    def test_sandbox_answers_404_for_an_unknown_user(self):
-        """Asking the sandbox for the token of a user it does not have returns
-        404, not a 500 from an unhandled DoesNotExist."""
-        with self.settings(ENVIRONMENT="sandbox", SANDBOX_SECRET_TOKEN="right_token"):
-            response = self.client.get(
-                self._sandbox_token_url("never-mirrored@example.test"),
-                HTTP_AUTHORIZATION="Bearer right_token",
-            )
-            self.assertEqual(response.status_code, 404)
+        logs = self._logs_without_email()
+        self.assertIn(f"Sandbox API key call failed for user {self.user.pk}\n", logs)
+        self.assertIn(f"User {self.user.pk} has no sandbox account", logs)
 
-    @override_settings(HAS_SANDBOX="true")
-    @mock.patch("api_alpha.views.sentry_sdk.capture_message")
-    @mock.patch("api_alpha.utils.sandbox_client.SandboxClient.get_user_token")
-    def test_missing_sandbox_account_is_reported(self, mock_get_token, mock_capture):
-        """A 404 from the sandbox means the account was never mirrored: the user
-        still gets their production token, and the gap is reported to Sentry."""
-        mock_get_token.side_effect = SandboxClientError(
-            "not found", status_code=404, body=""
+    @override_settings(HAS_SANDBOX=True, SANDBOX_URL="http://127.0.0.1:9")
+    def test_sandbox_unreachable(self):
+        """
+        Input: a user asks for their sandbox keys, nothing listens at the
+        sandbox's address.
+        Expected: 502, and a traceback where the sandbox URL is masked.
+        """
+        self.assertEqual(self._get_my_sandbox_keys().status_code, 502)
+
+        logs = self._logs_without_email()
+        self.assertIn("ConnectionError", logs)
+        self.assertIn("auth/users/[Filtered]", logs)
+
+    def test_calls_received_by_the_sandbox(self):
+        """
+        Input: the keys of an account are requested outside the sandbox, then on
+        it, then once the account is deleted.
+        Expected: 404, 200, 404. The e-mail is masked in the request lines and
+        in Django's "Not Found" lines.
+        """
+        url = f"/api/alpha/{_api_keys_path(self.user.email)}"
+
+        self.assertEqual(self.client.get(url).status_code, 404)
+        with self.settings(ENVIRONMENT="sandbox", SANDBOX_SECRET_TOKEN="right_token"):
+            self.client.credentials(HTTP_AUTHORIZATION="Bearer right_token")
+            self.assertEqual(self.client.get(url).status_code, 200)
+            User.objects.filter(pk=self.user.pk).delete()
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+        logs = self._logs_without_email()
+        self.assertEqual(logs.count("GET /api/alpha/auth/users/[Filtered]"), 3)
+        self.assertEqual(logs.count("Not Found: /api/alpha/auth/users/[Filtered]"), 2)
+
+    def test_duplicate_email(self):
+        """
+        Input: a second account with the same e-mail, the Postgres error being
+        logged.
+        Expected: the constraint is named, the e-mail Postgres quotes is masked.
+        """
+        try:
+            with transaction.atomic():
+                User.objects.create_user("other", self.user.email, "x")
+        except IntegrityError:
+            logging.getLogger("rnb.test").exception("insert failed")
+
+        self.assertIn("unique_user_email", self._logs_without_email())
+
+    def test_pro_connect_callback(self):
+        """
+        Input: the return from ProConnect, with a code and an invalid state.
+        Expected: both values are masked, the rest of the URL is readable.
+        """
+        self.client.get(
+            "/api/alpha/auth/pro_connect/callback/?code=canarycode&state=canarystate&page=2"
         )
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
 
-        response = self.client.get("/api/alpha/auth/users/me/tokens")
+        self.assertIn(
+            "/callback/?code=[Filtered]&state=[Filtered]&page=2\n",
+            self.console.getvalue(),
+        )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["production_token"], self.token.key)
-        self.assertEqual(response.data["sandbox_token"], None)
-        mock_capture.assert_called_once()
-        self.assertEqual(mock_capture.call_args.kwargs["level"], "warning")
+    def test_other_lines_are_unchanged(self):
+        """
+        Input: a request whose URL holds no personal data.
+        Expected: its path and query string are logged as sent.
+        """
+        self.client.get("/api/alpha/auth/users/me/api_keys/?page=2")
 
-    @override_settings(HAS_SANDBOX="true")
-    @mock.patch("api_alpha.views.sentry_sdk.capture_exception")
-    @mock.patch("api_alpha.utils.sandbox_client.SandboxClient.get_user_token")
-    def test_transport_error_is_reported_as_an_exception(
-        self, mock_get_token, mock_capture
-    ):
-        """Any other sandbox failure is a genuine error and is captured as such,
-        so it is not confused with a mirroring gap."""
-        error = SandboxClientError("boom", status_code=500, body="server error")
-        mock_get_token.side_effect = error
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
-
-        response = self.client.get("/api/alpha/auth/users/me/tokens")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["sandbox_token"], None)
-        mock_capture.assert_called_once_with(error)
-
-    @override_settings(HAS_SANDBOX="true")
-    @mock.patch("api_alpha.views.sentry_sdk.capture_message")
-    @mock.patch("api_alpha.utils.sandbox_client.SandboxClient.get_user_token")
-    def test_nothing_is_reported_when_the_sandbox_answers(
-        self, mock_get_token, mock_capture
-    ):
-        """The normal case stays quiet."""
-        mock_get_token.return_value = "sandbox_token"
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + self.token.key)
-
-        response = self.client.get("/api/alpha/auth/users/me/tokens")
-
-        self.assertEqual(response.data["sandbox_token"], "sandbox_token")
-        mock_capture.assert_not_called()
+        self.assertIn(
+            "GET /api/alpha/auth/users/me/api_keys/?page=2\n", self.console.getvalue()
+        )
