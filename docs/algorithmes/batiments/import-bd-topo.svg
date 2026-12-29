@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1400" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
   <title id="titre">Import des bâtiments de l'IGN</title>
-  <desc id="desc">Quatre fois par an, la carte de l'IGN est téléchargée automatiquement, puis l'équipe du RNB lance la comparaison. Un bâtiment déjà relié au RNB ne change pas. Une construction légère, un contour invalide, une surface de moins de 5 m² ou de plus de 500 000 m² sont écartés. Les autres sont comparés aux bâtiments du RNB à 3 mètres ou moins, sans compter ceux qui sont démolis ou désactivés. Moins de 10 % de surface commune pour l'un et pour l'autre : deux bâtiments différents. 85 % ou plus pour l'un et pour l'autre : le même bâtiment. Tout le reste est ambigu. S'ils sont tous différents, ou s'il n'y en a aucun, le bâtiment est créé. Si un seul est le même, il reçoit l'identifiant de l'IGN et garde son contour. Si deux ou plus sont le même, ou si un seul cas est ambigu, c'est refusé : rien ne change dans le RNB, la raison est notée et le bâtiment est réexaminé au prochain import. Un point du RNB, sans contour, compte comme le même bâtiment : si aucun autre n'est le même, il reçoit aussi le contour de l'IGN.</desc>
+  <desc id="desc">Quatre fois par an, la carte de l'IGN est téléchargée automatiquement, puis l'équipe du RNB lance la comparaison. Un bâtiment déjà relié au RNB ne change pas. Une construction légère, un contour invalide, une surface de moins de 5 m² ou de plus de 500 000 m² sont écartés. Les autres sont comparés aux bâtiments du RNB à 3 mètres ou moins, sans compter ceux qui sont démolis ou désactivés. Moins de 10 % de surface commune pour l'un et pour l'autre : deux bâtiments différents. 85 % ou plus pour l'un et pour l'autre : le même bâtiment. Tout le reste est ambigu. S'ils sont tous différents, ou s'il n'y en a aucun, le bâtiment est créé. Si un seul est le même, il reçoit l'identifiant de l'IGN et garde son contour. Si deux ou plus sont le même, ou si un seul cas est ambigu, c'est refusé : rien ne change dans le RNB, la raison est notée et le bâtiment est réexaminé au prochain import. Un point du RNB, sans contour, compte comme le même bâtiment : si aucun autre n'est le même et qu'aucun cas n'est ambigu, il reçoit aussi le contour de l'IGN.</desc>
   <style>
     .fond { fill: #ffffff; }
     .titre { font-size: 30px; font-weight: bold; fill: #161616; }
@@ -158,7 +158,7 @@
   <rect class="carte" x="30" y="1274" width="840" height="58" rx="4"/>
   <use href="#repere" x="56" y="1320"/>
   <text class="note" x="84" y="1298">Un point du RNB, sans contour, à 3 m ou moins compte comme le même bâtiment.</text>
-  <text class="note" x="84" y="1320">Si aucun autre n'est le même, il reçoit aussi le contour de l'IGN.</text>
+  <text class="note" x="84" y="1320">S'il est complété, il reçoit aussi le contour de l'IGN.</text>
 
   <!-- Légende -->
   <path d="M30 1348 H870" stroke="#dddddd"/>
