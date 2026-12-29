@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1382" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="titre">Remettre à jour les adresses périmées</title>
+  <desc id="desc">Des adresses changent ou disparaissent dans la Base Adresse Nationale (BAN). On regarde d'abord si la clé de l'adresse (son ancien identifiant) est encore dans la BAN, sans tenir compte des majuscules. Si elle n'y est plus et qu'aucun bâtiment n'a jamais porté l'adresse, l'adresse est supprimée. Si elle y est encore, on compare : à moins de 60 mètres, ou à moins de 400 mètres si numéro, rue et commune sont identiques, avec deux lettres d'écart tolérées sur le nom de la rue, c'est la même adresse, et son texte et sa position sont repris de la BAN ; sinon elle est écartée et ne change pas. Si elle n'y est plus mais qu'un bâtiment la porte ou l'a portée, on cherche son texte dans la BAN, qui propose une adresse avec une note de ressemblance de 0 à 100 %. Il faut un numéro précis, et plus l'adresse proposée est loin, plus la note doit être haute : toute note à moins de 3 mètres, plus de 55 % à moins de 20 mètres, plus de 70 % à moins de 50 mètres, plus de 85 % à moins de 150 mètres, plus de 90 % à moins de 300 mètres, refus à 300 mètres ou plus. Si un "bis" ou un "ter" n'est que d'un seul côté, il faut être à moins de 10 mètres avec une note de plus de 85 %. Si la proposition est acceptée, la nouvelle adresse remplace l'ancienne sur les bâtiments actifs, dont les validations sont retirées, et l'historique garde l'ancienne. Si la proposition est refusée, ou si la nouvelle adresse est elle-même périmée ou écartée par cette même comparaison, ou si son BAN ID (l'identifiant qui ne change pas) contredit celui proposé, l'adresse reste telle quelle.</desc>
+  <style>
+    .fond { fill: #ffffff; }
+    .titre { font-size: 30px; font-weight: bold; fill: #161616; }
+    .resume { font-size: 19px; fill: #3a3a3a; }
+    .etape { font-size: 21px; font-weight: bold; fill: #161616; }
+    .texte { font-size: 17px; fill: #3a3a3a; }
+    .note { font-size: 16px; fill: #3a3a3a; }
+    .fort { font-weight: bold; fill: #161616; }
+    .cadre { fill: #ffffff; stroke: #cecece; stroke-width: 1.5; }
+    .carte { fill: #f6f6f6; stroke: #cecece; stroke-width: 1; }
+    .batiment { fill: #cacafb; stroke: #000091; stroke-width: 2; }
+    .point { fill: #b34000; stroke: #ffffff; stroke-width: 2; }
+    .rayon { fill: #b34000; fill-opacity: 0.07; stroke: #b34000; stroke-width: 2; stroke-dasharray: 7 5; }
+    .mesure { stroke: #b34000; stroke-width: 2; }
+    .mesure-texte { font-size: 16px; font-weight: bold; fill: #b34000; }
+    .numero { fill: #000091; }
+    .numero-texte { font-size: 18px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+    .fleche { fill: none; stroke: #666666; stroke-width: 2; }
+    .oui { fill: #e3fdeb; stroke: #18753c; stroke-width: 1.5; }
+    .oui-texte { font-size: 16px; font-weight: bold; fill: #18753c; text-anchor: middle; }
+    .neutre { fill: #eeeeee; stroke: #666666; stroke-width: 1.5; }
+    .neutre-texte { font-size: 16px; font-weight: bold; fill: #3a3a3a; text-anchor: middle; }
+    .milieu { text-anchor: middle; }
+    .point-ban { fill: #ffffff; stroke: #b34000; stroke-width: 2; }
+    .non { fill: #ffe9e9; stroke: #ce0500; stroke-width: 1.5; }
+    .non-texte { font-size: 16px; font-weight: bold; fill: #ce0500; text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="pointe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#666666"/></marker>
+    <g id="repere"><path class="point" d="M0 0 C-5 -10 -12 -15 -12 -23 A12 12 0 1 1 12 -23 C12 -15 5 -10 0 0 z"/><circle cx="0" cy="-23" r="4.5" fill="#ffffff"/></g>
+    <g id="repere-ban"><path class="point-ban" d="M0 0 C-5 -10 -12 -15 -12 -23 A12 12 0 1 1 12 -23 C12 -15 5 -10 0 0 z"/><circle cx="0" cy="-23" r="4.5" fill="#b34000"/></g>
+  </defs>
+
+  <rect class="fond" width="900" height="1382"/>
+
+  <text class="titre" x="30" y="50">Remettre à jour les adresses périmées</text>
+  <text class="resume" x="30" y="84">Des adresses changent ou disparaissent dans la Base Adresse Nationale (BAN).</text>
+  <text class="resume" x="30" y="109">Que faire de celles du RNB ?</text>
+
+  <circle class="numero" cx="47" cy="155" r="17"/><text class="numero-texte" x="47" y="161">1</text>
+  <text class="etape" x="76" y="162">L'adresse est-elle encore dans la BAN ?</text>
+  <text class="texte" x="76" y="187">On y cherche son identifiant, appelé sa clé.</text>
+  <g transform="translate(30 204)">
+    <rect class="cadre" width="270" height="222" rx="4"/>
+    <rect class="carte" x="16" y="14" width="238" height="96"/>
+    <use href="#repere" x="112" y="66"/><use href="#repere-ban" x="158" y="66"/>
+    <text class="mesure-texte milieu" x="135" y="96">12 rue des Lilas</text>
+    <text class="texte fort" x="16" y="138">Oui</text>
+    <path class="fleche" d="M20 193 H76" marker-end="url(#pointe)"/>
+    <circle class="numero" cx="102" cy="193" r="17"/><text class="numero-texte" x="102" y="199">2</text>
+  </g>
+  <g transform="translate(315 204)">
+    <rect class="cadre" width="270" height="222" rx="4"/>
+    <rect class="carte" x="16" y="14" width="238" height="96"/>
+    <rect class="batiment" x="95" y="22" width="80" height="54"/>
+    <use href="#repere" x="135" y="68"/>
+    <text class="mesure-texte milieu" x="135" y="96">12 rue des Lilas</text>
+    <text class="texte fort" x="16" y="138">Non, mais un bâtiment</text>
+    <text class="texte fort" x="16" y="160">la porte ou l'a portée</text>
+    <path class="fleche" d="M20 193 H76" marker-end="url(#pointe)"/>
+    <circle class="numero" cx="102" cy="193" r="17"/><text class="numero-texte" x="102" y="199">3</text>
+  </g>
+  <g transform="translate(600 204)">
+    <rect class="cadre" width="270" height="222" rx="4"/>
+    <rect class="carte" x="16" y="14" width="238" height="96"/>
+    <use href="#repere" x="135" y="66"/>
+    <text class="mesure-texte milieu" x="135" y="96">12 rue des Lilas</text>
+    <text class="texte fort" x="16" y="138">Non, et aucun bâtiment</text>
+    <text class="texte fort" x="16" y="160">ne l'a jamais portée</text>
+    <rect class="neutre" x="16" y="176" width="238" height="34" rx="17"/><text class="neutre-texte" x="135" y="199">Adresse supprimée</text>
+  </g>
+
+  <circle class="numero" cx="47" cy="475" r="17"/><text class="numero-texte" x="47" y="481">2</text>
+  <text class="etape" x="76" y="482">Oui : on compare avec la BAN</text>
+  <g transform="translate(30 506)">
+    <rect class="carte" width="400" height="190" rx="4"/>
+    <circle class="rayon" cx="170" cy="96" r="80"/>
+    <path class="mesure" d="M170 96 H250"/><path class="mesure" d="M250 89 V103"/>
+    <text class="mesure-texte" x="260" y="102">60 m</text>
+    <use href="#repere" x="170" y="96"/><use href="#repere-ban" x="136" y="146"/>
+  </g>
+  <text class="texte" x="460" y="534"><tspan class="fort">Même adresse</tspan> à moins de 60 m,</text>
+  <text class="texte" x="460" y="558">ou à moins de 400 m si numéro, rue</text>
+  <text class="texte" x="460" y="582">et commune sont identiques.</text>
+  <rect class="oui" x="460" y="602" width="390" height="34" rx="17"/><text class="oui-texte" x="655" y="625">✓ Texte et position repris de la BAN</text>
+  <rect class="neutre" x="460" y="648" width="390" height="34" rx="17"/><text class="neutre-texte" x="655" y="671">Sinon : écartée, elle ne change pas</text>
+
+  <circle class="numero" cx="47" cy="745" r="17"/><text class="numero-texte" x="47" y="751">3</text>
+  <text class="etape" x="76" y="752">Non : on cherche son texte dans la BAN</text>
+  <text class="texte" x="30" y="788">La BAN propose une adresse, avec une <tspan class="fort">note de ressemblance</tspan> de 0 à 100 %.</text>
+  <text class="texte" x="30" y="812">Il faut un numéro précis, pas seulement une rue : sinon, elle est refusée.</text>
+  <text class="texte" x="30" y="836">Plus l'adresse proposée est loin, plus la note doit être haute.</text>
+  <g transform="translate(30 850)">
+    <rect class="carte" width="840" height="166" rx="4"/>
+    <text class="note" x="16" y="24">Distance entre l'ancien point et l'adresse proposée</text>
+    <path class="mesure" d="M30 86 H824"/>
+    <path class="mesure" d="M157 79 V93 M291 79 V93 M425 79 V93 M559 79 V93 M693 79 V93"/>
+    <use href="#repere" x="30" y="86"/>
+    <text class="mesure-texte milieu" x="90" y="54">moins de</text><text class="mesure-texte milieu" x="90" y="73">3 m</text>
+    <text class="mesure-texte milieu" x="224" y="54">moins de</text><text class="mesure-texte milieu" x="224" y="73">20 m</text>
+    <text class="mesure-texte milieu" x="358" y="54">moins de</text><text class="mesure-texte milieu" x="358" y="73">50 m</text>
+    <text class="mesure-texte milieu" x="492" y="54">moins de</text><text class="mesure-texte milieu" x="492" y="73">150 m</text>
+    <text class="mesure-texte milieu" x="626" y="54">moins de</text><text class="mesure-texte milieu" x="626" y="73">300 m</text>
+    <text class="mesure-texte milieu" x="760" y="54">300 m</text><text class="mesure-texte milieu" x="760" y="73">ou plus</text>
+    <rect class="oui" x="30" y="102" width="120" height="30" rx="15"/><text class="oui-texte" x="90" y="123">toute note</text>
+    <rect class="oui" x="164" y="102" width="120" height="30" rx="15"/><text class="oui-texte" x="224" y="123">plus de 55 %</text>
+    <rect class="oui" x="298" y="102" width="120" height="30" rx="15"/><text class="oui-texte" x="358" y="123">plus de 70 %</text>
+    <rect class="oui" x="432" y="102" width="120" height="30" rx="15"/><text class="oui-texte" x="492" y="123">plus de 85 %</text>
+    <rect class="oui" x="566" y="102" width="120" height="30" rx="15"/><text class="oui-texte" x="626" y="123">plus de 90 %</text>
+    <rect class="non" x="700" y="102" width="120" height="30" rx="15"/><text class="non-texte" x="760" y="123">✕ refusée</text>
+    <text class="note" x="16" y="155">Note qu'il faut pour accepter l'adresse proposée</text>
+  </g>
+
+  <circle class="numero" cx="47" cy="1061" r="17"/><text class="numero-texte" x="47" y="1067">4</text>
+  <text class="etape" x="76" y="1068">On remplace l'adresse sur le bâtiment</text>
+  <g transform="translate(30 1088)">
+    <rect class="cadre" width="412" height="210" rx="4"/>
+    <text class="texte fort" x="16" y="28">Proposition acceptée</text>
+    <text class="note" x="16" y="50">L'historique garde l'ancienne adresse.</text>
+    <rect class="carte" x="16" y="62" width="380" height="88"/>
+    <rect class="batiment" x="60" y="70" width="74" height="50"/><use href="#repere" x="97" y="112"/>
+    <text class="mesure-texte milieu" x="97" y="141">12 rue des Lilas</text>
+    <path class="fleche" d="M178 95 H226" marker-end="url(#pointe)"/>
+    <rect class="batiment" x="268" y="70" width="74" height="50"/><use href="#repere" x="305" y="112"/>
+    <text class="mesure-texte milieu" x="305" y="141">12 allée des Lilas</text>
+    <rect class="oui" x="16" y="164" width="380" height="34" rx="17"/><text class="oui-texte" x="206" y="187">✓ Nouvelle adresse sur le bâtiment</text>
+  </g>
+  <g transform="translate(458 1088)">
+    <rect class="cadre" width="412" height="210" rx="4"/>
+    <text class="texte fort" x="16" y="28">Refusée, ou nouvelle adresse elle-même</text>
+    <text class="texte fort" x="16" y="50">périmée ou écartée à l'étape 2</text>
+    <rect class="carte" x="16" y="62" width="380" height="88"/>
+    <rect class="batiment" x="169" y="70" width="74" height="50"/><use href="#repere" x="206" y="112"/>
+    <text class="mesure-texte milieu" x="206" y="141">12 rue des Lilas</text>
+    <rect class="non" x="16" y="164" width="380" height="34" rx="17"/><text class="non-texte" x="206" y="187">✕ L'adresse reste telle quelle</text>
+  </g>
+
+  <path d="M30 1320 H870" stroke="#dddddd"/>
+  <g transform="translate(30 1354)">
+    <use href="#repere" x="14" y="12"/><text class="note" x="36" y="2">Adresse du RNB</text>
+    <use href="#repere-ban" x="200" y="12"/><text class="note" x="222" y="2">Adresse de la BAN</text>
+    <rect class="batiment" x="400" y="-16" width="24" height="24"/><text class="note" x="434" y="2">Bâtiment du RNB</text>
+    <circle class="rayon" cx="614" cy="-4" r="14"/><text class="note" x="638" y="2">60 m autour de l'adresse</text>
+  </g>
+</svg>
