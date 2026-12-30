@@ -55,6 +55,20 @@ def bdtopo_created_candidates(bulk_launch_uuid: str) -> int:
     )
 
 
+def bdtopo_empty_departments(bulk_launch_uuid: str) -> list[str]:
+    """Departments of a BD Topo launch that ended without any candidate."""
+    departments = (
+        BuildingImport.objects.filter(
+            import_source="bdtopo",
+            bulk_launch_uuid=bulk_launch_uuid,
+            candidate_created_count=0,
+        )
+        .order_by("departement")
+        .values_list("departement", flat=True)
+    )
+    return [dpt for dpt in departments if dpt]
+
+
 def create_bdtopo_dpt_import_tasks(dpt: str, release_date: str, bulk_launch_id=None):
 
     src_params = bdtopo_src_params(dpt, release_date)

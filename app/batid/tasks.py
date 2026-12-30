@@ -49,6 +49,7 @@ from batid.services.imports.import_bdnb_2023_01 import (
 from batid.services.imports.import_bdtopo import (
     bdtopo_created_candidates,
     bdtopo_dpts_list,
+    bdtopo_empty_departments,
     bdtopo_recente_release_date,
     create_bdtopo_full_import_tasks,
     create_candidate_from_bdtopo,
@@ -181,16 +182,18 @@ def queue_full_bdtopo_import(
 def report_bdtopo_import(
     skipped_counts: list[int], *, bulk_launch_uuid: str, release_date: str
 ) -> None:
+    details = [
+        ("Millésime", iso_to_french_date(release_date)),
+        ("Départements traités", str(len(skipped_counts))),
+        ("Candidats créés", str(bdtopo_created_candidates(bulk_launch_uuid))),
+        ("Bâtiments sautés", str(sum(skipped_counts))),
+    ]
+    if empty_departments := bdtopo_empty_departments(bulk_launch_uuid):
+        details.append(("Départements à 0 candidat", ", ".join(empty_departments)))
+    details.append(("À faire", Code("python manage.py inspect_candidates")))
+
     notify_tech_or_log(
-        level=TchapLevel.SUCCESS,
-        title="Import BD Topo terminé",
-        details=[
-            ("Millésime", iso_to_french_date(release_date)),
-            ("Départements traités", str(len(skipped_counts))),
-            ("Candidats créés", str(bdtopo_created_candidates(bulk_launch_uuid))),
-            ("Bâtiments sautés", str(sum(skipped_counts))),
-            ("À faire", Code("python manage.py inspect_candidates")),
-        ],
+        level=TchapLevel.SUCCESS, title="Import BD Topo terminé", details=details
     )
 
 

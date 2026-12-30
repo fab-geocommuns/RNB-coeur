@@ -62,7 +62,7 @@ class ReportBDTopoImport(TestCase):
         import rows of 10 and 5 candidates, and one row of another launch.
         Expected: one success message "Import BD Topo terminé" with the release,
         3 departments, 15 candidates, 5 skipped buildings and the inspection
-        command as Code.
+        command as Code, no line about departments without candidate.
         """
         launch_uuid = "5f0c2d1e-8a3b-4c6d-9e7f-102938475600"
         BuildingImport.objects.create(
@@ -97,6 +97,37 @@ class ReportBDTopoImport(TestCase):
             ],
         )
         self.assertIsInstance(notify_mock.call_args.kwargs["details"][4][1], Code)
+
+    @mock.patch("batid.tasks.notify_tech_or_log")
+    def test_departments_without_candidate_are_named(self, notify_mock):
+        """
+        Input: a launch whose departments 048, 059 and 002 have 10, 0 and 0
+        candidates, and another launch whose department 075 has 0.
+        Expected: the message names 002 and 059 only.
+        """
+        launch_uuid = "5f0c2d1e-8a3b-4c6d-9e7f-102938475600"
+        other_launch_uuid = "7a1b2c3d-4e5f-4061-8293-a4b5c6d7e8f9"
+        for bulk_launch_uuid, dpt, count in [
+            (launch_uuid, "048", 10),
+            (launch_uuid, "059", 0),
+            (launch_uuid, "002", 0),
+            (other_launch_uuid, "075", 0),
+        ]:
+            BuildingImport.objects.create(
+                import_source="bdtopo",
+                bulk_launch_uuid=bulk_launch_uuid,
+                departement=dpt,
+                candidate_created_count=count,
+            )
+
+        report_bdtopo_import.run(
+            [0, 0, 0], bulk_launch_uuid=launch_uuid, release_date="2026-09-15"
+        )
+
+        self.assertIn(
+            ("Départements à 0 candidat", "002, 059"),
+            notify_mock.call_args.kwargs["details"],
+        )
 
     @override_settings(TCHAP_NOTIFICATIONS=True)
     @mock.patch.dict(os.environ, TCHAP_ENV)
