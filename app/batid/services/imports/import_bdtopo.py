@@ -94,7 +94,10 @@ def create_candidate_from_bdtopo(src_params, bulk_launch_uuid=None) -> int:
 
     path = src.find(src.filename)
 
-    with fiona.open(path, layer="batiment") as layer:
+    # Some IGN dates are invalid (60 seconds): reading them would skip the building
+    with fiona.open(
+        path, layer="batiment", include_fields=["cleabs", "construction_legere"]
+    ) as layer:
 
         srid = int(layer.crs["init"].split(":")[1])
 
@@ -125,10 +128,6 @@ def create_candidate_from_bdtopo(src_params, bulk_launch_uuid=None) -> int:
             except DatabaseError:
                 # A database failure would skip every following feature: fail the task
                 raise
-            except ValueError as e:
-                # This catches the "second must be in 0..59" error
-                print(f"SKIPPING BAD FEATURE due to invalid date: {e}")
-                skipped_count += 1
             except Exception as e:
                 print(f"An unexpected error occurred: {e}")
                 skipped_count += 1
