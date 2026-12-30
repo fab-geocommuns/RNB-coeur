@@ -52,8 +52,7 @@ class ImportBDTopoGeopackage(TransactionTestCase):
         # The fixture file has 6 buildings
         # One of them is skipped because the database contains a bdg with the same bdtopo ID
         # Another one is skipped because it is a light building
-        # BATIMENT0000000312141318 has a timestamp seconds set to 60 which is invalid but a common problem in bdtopo files. It should be skipped
-        self.assertEqual(Candidate.objects.count(), 3)
+        self.assertEqual(Candidate.objects.count(), 4)
 
         # Check the light bdtopo building is not imported
         c = Candidate.objects.filter(source_id="BATIMENT0000000312141366").first()
@@ -63,9 +62,10 @@ class ImportBDTopoGeopackage(TransactionTestCase):
         c = Candidate.objects.filter(source_id="BATIMENT0000000312141319").first()
         self.assertIsNone(c)
 
-        # Check the "60s" timestamp bdtopo building is not imported
-        c = Candidate.objects.filter(source_id="BATIMENT0000000312141318").first()
-        self.assertIsNone(c)
+        # BATIMENT0000000312141318 has a date with 60 seconds, a common IGN mistake: it is imported
+        self.assertTrue(
+            Candidate.objects.filter(source_id="BATIMENT0000000312141318").exists()
+        )
 
         # Check one of the imported buildings
         c = Candidate.objects.filter(source_id="BATIMENT0000000312141365").first()
@@ -95,8 +95,13 @@ class ImportBDTopoGeopackage(TransactionTestCase):
         i = Inspector()
         i.inspect()
 
-        # Expect 4 buildings: one from setUp and 3 from the import (candidate BATIMENT0000000312141318 should be rejected since it is too small)
+        # Expect 4 buildings: one from setUp and 3 from the import
         self.assertEqual(Building.objects.count(), 4)
+        too_small = Candidate.objects.get(source_id="BATIMENT0000000312141318")
+        self.assertEqual(
+            too_small.inspection_details,
+            {"decision": "refusal", "reason": "area_too_small"},
+        )
 
     @patch("batid.services.imports.import_bdtopo._known_bdtopo_id")
     @patch("batid.services.imports.import_bdtopo.Source.find")
@@ -124,7 +129,7 @@ class ImportBDTopoGeopackage(TransactionTestCase):
         """
         Input: the fixture converted twice with the same bulk launch uuid (a Celery
         replay), then once with another uuid.
-        Expected: 3 candidates and a single import row after the replay, 6
+        Expected: 4 candidates and a single import row after the replay, 8
         candidates after the new launch.
         """
         sourceFindMock.return_value = helpers.fixture_path("bdtopo_for_test.gpkg")
@@ -133,12 +138,12 @@ class ImportBDTopoGeopackage(TransactionTestCase):
 
         create_candidate_from_bdtopo(src_params, bulk_launch_uuid)
         create_candidate_from_bdtopo(src_params, bulk_launch_uuid)
-        self.assertEqual(Candidate.objects.count(), 3)
+        self.assertEqual(Candidate.objects.count(), 4)
         building_import = BuildingImport.objects.get(bulk_launch_uuid=bulk_launch_uuid)
-        self.assertEqual(building_import.candidate_created_count, 3)
+        self.assertEqual(building_import.candidate_created_count, 4)
 
         create_candidate_from_bdtopo(src_params, "7a1b2c3d-4e5f-4061-8293-a4b5c6d7e8f9")
-        self.assertEqual(Candidate.objects.count(), 6)
+        self.assertEqual(Candidate.objects.count(), 8)
 
     @patch(
         "batid.services.imports.import_bdtopo._known_bdtopo_id",
@@ -206,8 +211,8 @@ class ImportBDTopoGeopackage(TransactionTestCase):
     ):
         """
         Input: the fixture, the transformation of BATIMENT0000000312141365 raises.
-        Expected: the 2 other new buildings become candidates and the function
-        returns 2 skipped features: that one and the one with an invalid date.
+        Expected: the 3 other new buildings become candidates, the one with an
+        invalid date included, and the function returns 1 skipped feature.
         """
         sourceFindMock.return_value = helpers.fixture_path("bdtopo_for_test.gpkg")
 
@@ -222,8 +227,8 @@ class ImportBDTopoGeopackage(TransactionTestCase):
             bdtopo_src_params("02", "2025-09-15")
         )
 
-        self.assertEqual(Candidate.objects.count(), 2)
-        self.assertEqual(skipped_count, 2)
+        self.assertEqual(Candidate.objects.count(), 3)
+        self.assertEqual(skipped_count, 1)
 
 
 class TestImportTasks(TestCase):
