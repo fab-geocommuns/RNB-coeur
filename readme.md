@@ -171,7 +171,7 @@ Pendant environ 30 s, l'ancienne et la nouvelle version répondent toutes les de
 
 `POSTGRES_STATEMENT_TIMEOUT` s'applique aussi à `migrate`. Une migration plus longue lève elle-même la limite avec `SET statement_timeout = '0'; SET lock_timeout = '5s';`, comme les migrations `0148` et `0156`. Un verrou `ACCESS EXCLUSIVE` bloque l'API en service pendant toute la migration. Le `lock_timeout` borne l'attente de ce verrou, pendant laquelle les requêtes de l'API s'accumulent derrière la migration : le garder court.
 
-Une recopie de données ne se fait pas dans la migration mais dans une tâche Celery par lots, sur le modèle de `fill_empty_event_id` (`batid/services/data_fix/fill_empty_event_id.py` et `batid/tasks.py`).
+Une recopie de données ne se fait pas dans la migration mais dans une tâche Celery par lots. Chaque lot sélectionne avec `LIMIT` des lignes qui restent à traiter et s'écrit dans sa propre transaction courte ; la tâche s'arrête quand plus aucune ligne ne correspond, ce qui permet de la relancer là où elle s'était arrêtée. Sur `batid_building`, l'écriture passe par les fonctions métier du RNB, jamais par `bulk_update` (refusé) ni en désactivant le trigger d'historique.
 
 Sur les serveurs, le conteneur `web` n'a pas de nom fixe : `docker exec web` ne fonctionne qu'en local. Utiliser, avec `<env>` = `prod`, `staging` ou `sandbox` :
 ```
