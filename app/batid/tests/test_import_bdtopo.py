@@ -5,6 +5,7 @@ from batid.models import Building, BuildingImport, Candidate
 from batid.services.candidate import Inspector
 from batid.services.imports import building_import_history
 from batid.services.imports.import_bdtopo import (
+    _known_bdtopo_id,
     _transform_bdtopo_feature,
     bdtopo_dpts_list,
     bdtopo_src_params,
@@ -19,6 +20,7 @@ from batid.tests.helpers import create_default_bdg
 from django.contrib.gis.geos import GEOSGeometry, MultiPolygon
 from django.db import OperationalError, connection, transaction
 from django.test import TestCase, TransactionTestCase
+from django.test.utils import CaptureQueriesContext
 
 
 class ImportBDTopoGeopackage(TransactionTestCase):
@@ -270,3 +272,22 @@ class TestLockBuildingImport(TestCase):
             with connection.cursor() as cursor:
                 cursor.execute("SHOW statement_timeout")
                 self.assertEqual(cursor.fetchone()[0], "0")
+
+
+class TestKnownBdtopoId(TestCase):
+    def test_lookup_is_served_by_the_ext_ids_index(self):
+        """
+        Input: the SQL sent by _known_bdtopo_id, explained with sequential scans
+        disabled.
+        Expected: a Bitmap Index Scan on bdg_ext_ids_path_idx.
+        """
+        with CaptureQueriesContext(connection) as queries:
+            _known_bdtopo_id("BATIMENT0000000312141319")
+        [lookup] = queries.captured_queries
+
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL enable_seqscan = off")
+            cursor.execute(f"EXPLAIN {lookup['sql']}")
+            plan = "\n".join(line for (line,) in cursor.fetchall())
+
+        self.assertIn("Bitmap Index Scan on bdg_ext_ids_path_idx", plan)
