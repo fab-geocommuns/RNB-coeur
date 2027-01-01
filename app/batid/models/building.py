@@ -94,7 +94,7 @@ class BuildingAbstract(models.Model):
     # in case of a revert operation, the event_id of the reverted event
     revert_event_id = models.UUIDField(null=True, db_index=True)
     # only currently active buildings are considered part of the RNB
-    is_active = models.BooleanField(db_index=True, default=True)
+    is_active = models.BooleanField(default=True)
     # the building <> address link: it contains batid_address.internal_id values
     addresses_internal_id = ArrayField(models.BigIntegerField(), null=True)
     validated_by = ArrayField(models.IntegerField(), null=True, default=list)
@@ -966,11 +966,11 @@ class Building(BuildingAbstract):
                 name="bdg_addresses_internal_id_idx",
                 fastupdate=False,
             ),
+            # not redundant with batid_building_active_status: without it, listing the demolished buildings can time out
             models.Index(fields=("status",), name="bdg_status_idx"),
             GinIndex(fields=("ext_ids",), name="bdg_ext_ids_idx", fastupdate=False),
             # lower is used to create an index on the start of the time range
             Index(Lower("sys_period"), name="bdg_sys_period_start_idx"),
-            models.Index(fields=("event_type",), name="bdg_event_type_idx"),
             GinIndex(
                 fields=["parent_buildings"],
                 name="bdg_parent_buildings_idx",
@@ -1219,7 +1219,9 @@ class BuildingHistoryOnly(BuildingAbstract):
     )
     # primary key coming from the Building table, but not unique here.
     id = models.BigIntegerField()
-    rnb_id = models.CharField(max_length=12, null=False, unique=False, db_index=True)
+    # rnb_id and shape are not indexed here: unique_rnb_id_event_id serves the lookups by rnb_id
+    rnb_id = models.CharField(max_length=12, null=False, unique=False, db_index=False)
+    shape = models.GeometryField(null=True, spatial_index=False, srid=4326)
 
     def delete(self, *args, **kwargs):
         raise NotImplementedError("Deleting a building history is forbidden.")
@@ -1238,9 +1240,7 @@ class BuildingHistoryOnly(BuildingAbstract):
                 name="bdg_hist_addr_internal_id_idx",
                 fastupdate=False,
             ),
-            models.Index(fields=("status",), name="bdg_history_status_idx"),
             Index(Lower("sys_period"), name="bdg_hist_sys_period_start_idx"),
-            models.Index(fields=("event_type",), name="bdg_history_event_type_idx"),
             GinIndex(
                 fields=["parent_buildings"],
                 name="bdg_hist_parent_buildings_idx",
