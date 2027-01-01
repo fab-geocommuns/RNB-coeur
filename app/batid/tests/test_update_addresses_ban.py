@@ -1648,6 +1648,47 @@ class TestReplaceObsoleteAddressesFromGeocoding(TestCase):
         fresh.refresh_from_db()
         self.assertIsNone(fresh.ban_id)
 
+    def test_obsolete_address_found_as_its_own_replacement_is_skipped(self):
+        """
+        Input: an obsolete address holding the reliable ban_id of its geocoding
+        details (set by the BAN import) and still_exists=True, linked to a
+        building with another address A.
+        Expected: the fresh address found is the obsolete address itself: the
+        building keeps both addresses and is not updated, no address is
+        created, the obsolete address is marked as done and its details get
+        "update_result": "skipped_because_the_new_address_is_itself".
+        """
+        a = self._create_address("04001_0040_00009")
+        obsolete = self._create_obsolete(
+            "04001_old_00001", _get_ban_details(), ban_id=BAN_ID, still_exists=True
+        )
+        bdg = self._create_bdg("BDG1", [obsolete, a])
+
+        result = replace_obsolete_addresses_from_geocoding()
+
+        self.assertEqual(
+            result,
+            {
+                "addresses": 1,
+                "replaced": 0,
+                "skipped": 1,
+                "created_addresses": 0,
+                "updated_buildings": 0,
+            },
+        )
+        bdg.refresh_from_db()
+        self.assertEqual(
+            bdg.addresses_internal_id, [obsolete.internal_id, a.internal_id]
+        )
+        self.assertEqual(bdg.event_type, "creation")
+        obsolete.refresh_from_db()
+        self.assertTrue(obsolete.ban_update_done)
+        self.assertEqual(
+            obsolete.ban_update_details["update_result"],
+            "skipped_because_the_new_address_is_itself",
+        )
+        self.assertEqual(Address.objects.count(), 2)
+
     def test_ambiguous_fresh_address_skips_the_obsolete_address(self):
         """
         Input: three obsolete addresses, each linked to a building with another

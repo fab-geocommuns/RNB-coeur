@@ -21,6 +21,15 @@ class BANBadResultType(Exception):
     """BAN result has not the expected type (ie 'voie' instead of 'numero')"""
 
 
+class BanFileDuplicateBanIdError(Exception):
+    """The BAN file of a department holds the same reliable BAN ID on several rows"""
+
+
+class BanFileTruncatedError(Exception):
+    """The BAN file of a department holds far fewer addresses than our database:
+    it is likely truncated"""
+
+
 class ContributionFixTooBroad(Exception):
     """The criteria given to select contributions are not specific enough"""
 
