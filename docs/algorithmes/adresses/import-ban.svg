@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1396" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="titre">Mettre à jour les adresses depuis la Base Adresse Nationale</title>
+  <desc id="desc">La Base Adresse Nationale (BAN) publie un fichier d'adresses par département. On regarde d'abord si les BAN ID (l'identifiant qui ne change pas) de chaque commune sont fiables. Ils ne le sont pas si la commune publie ses adresses dans un fichier sans BAN ID, ou si la BAN ne connaît pas la commune (commune fusionnée, par exemple) ; ils le sont dans tous les autres cas. On contrôle ensuite le fichier du département, refusé en entier si un même BAN ID fiable y est sur plusieurs lignes, ou s'il compte moins de 60 % du nombre d'adresses que le RNB connaît dans ce département : rien n'est importé et l'équipe est alertée. Puis on cherche chaque adresse dans le RNB. Si une adresse du RNB a le même BAN ID, c'est la même : sa clé (l'ancien identifiant), son texte (numéro, rue, commune) et sa position sont mis à jour. Si la nouvelle clé est déjà prise par une autre adresse, on réessaie à la fin du fichier, puis au prochain import. Sinon, si une adresse du RNB a la même clé et se trouve au même endroit (moins de 60 mètres, ou moins de 400 mètres si le texte de l'adresse est identique, code postal compris, avec deux lettres d'écart tolérées sur le nom de la rue), elle reçoit le BAN ID ; son texte et sa position ne changent pas. Si elle est à un autre endroit, ou si elle a déjà un BAN ID encore présent dans le fichier, rien ne change. Les lignes d'une clé à laquelle le fichier donne plusieurs BAN ID fiables sont sautées. Sinon, l'adresse est créée. Dans une commune aux BAN ID non fiables, on cherche par la clé seule : trouvée, rien ne change ; introuvable, l'adresse est créée sans BAN ID. Cet import n'efface aucune adresse et ne change aucun lien avec un bâtiment.</desc>
+  <style>
+    .fond { fill: #ffffff; }
+    .titre { font-size: 30px; font-weight: bold; fill: #161616; }
+    .resume { font-size: 19px; fill: #3a3a3a; }
+    .etape { font-size: 21px; font-weight: bold; fill: #161616; }
+    .texte { font-size: 17px; fill: #3a3a3a; }
+    .note { font-size: 16px; fill: #3a3a3a; }
+    .fort { font-weight: bold; fill: #161616; }
+    .cadre { fill: #ffffff; stroke: #cecece; stroke-width: 1.5; }
+    .carte { fill: #f6f6f6; stroke: #cecece; stroke-width: 1; }
+    .point { fill: #b34000; stroke: #ffffff; stroke-width: 2; }
+    .mesure { stroke: #b34000; stroke-width: 2; }
+    .mesure-texte { font-size: 16px; font-weight: bold; fill: #b34000; }
+    .numero { fill: #000091; }
+    .numero-texte { font-size: 18px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+    .fleche { fill: none; stroke: #666666; stroke-width: 2; }
+    .oui { fill: #e3fdeb; stroke: #18753c; stroke-width: 1.5; }
+    .oui-texte { font-size: 16px; font-weight: bold; fill: #18753c; text-anchor: middle; }
+    .neutre { fill: #eeeeee; stroke: #666666; stroke-width: 1.5; }
+    .neutre-texte { font-size: 16px; font-weight: bold; fill: #3a3a3a; text-anchor: middle; }
+    .milieu { text-anchor: middle; }
+    .point-ban { fill: #ffffff; stroke: #b34000; stroke-width: 2; }
+    .attention { fill: #ffffff; stroke: #b34000; stroke-width: 1.5; }
+    .avant { font-size: 16px; fill: #666666; }
+    .apres { font-size: 16px; font-weight: bold; fill: #18753c; }
+    .pareil { font-size: 16px; font-weight: bold; fill: #000091; }
+    .non { fill: #ffe9e9; stroke: #ce0500; stroke-width: 1.5; }
+    .non-texte { font-size: 16px; font-weight: bold; fill: #ce0500; text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="pointe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#666666"/></marker>
+    <g id="repere"><path class="point" d="M0 0 C-5 -10 -12 -15 -12 -23 A12 12 0 1 1 12 -23 C12 -15 5 -10 0 0 z"/><circle cx="0" cy="-23" r="4.5" fill="#ffffff"/></g>
+    <g id="repere-ban"><path class="point-ban" d="M0 0 C-5 -10 -12 -15 -12 -23 A12 12 0 1 1 12 -23 C12 -15 5 -10 0 0 z"/><circle cx="0" cy="-23" r="4.5" fill="#b34000"/></g>
+    <g id="fichier"><path d="M0 0 h38 l14 14 v54 h-52 z M38 0 v14 h14" fill="#ffffff" stroke="#666666" stroke-width="2"/></g>
+  </defs>
+
+  <rect class="fond" width="900" height="1396"/>
+
+  <text class="titre" x="30" y="50">Mettre à jour les adresses</text>
+  <text class="titre" x="30" y="86">depuis la Base Adresse Nationale</text>
+  <text class="resume" x="30" y="120">La Base Adresse Nationale (BAN) publie un fichier par département.</text>
+  <text class="resume" x="30" y="145">Le RNB connaît-il déjà chaque adresse ?</text>
+
+  <circle class="numero" cx="47" cy="191" r="17"/><text class="numero-texte" x="47" y="197">1</text>
+  <text class="etape" x="76" y="198">On regarde si les BAN ID de la commune sont fiables</text>
+  <g transform="translate(30 218)">
+    <rect class="cadre" width="412" height="108" rx="4"/>
+    <text class="texte" x="16" y="28"><tspan class="fort">BAN ID</tspan>, par exemple XXX</text>
+    <text class="note" x="16" y="54">Identifiant qui ne change pas.</text>
+  </g>
+  <g transform="translate(458 218)">
+    <rect class="cadre" width="412" height="108" rx="4"/>
+    <text class="texte" x="16" y="28"><tspan class="fort">Clé</tspan>, par exemple 33063_AAAA_00012</text>
+    <text class="note" x="16" y="54">Ancien identifiant, fait du code de la commune,</text>
+    <text class="note" x="16" y="75">du code de la rue et du numéro.</text>
+    <text class="note" x="16" y="96">Il change dès que l'un des trois change.</text>
+  </g>
+  <text class="texte" x="30" y="354"><tspan class="fort">Non fiables</tspan> : la commune publie ses adresses dans un fichier sans BAN ID,</text>
+  <text class="texte" x="30" y="377">ou la BAN ne connaît pas la commune (commune fusionnée, par exemple).</text>
+  <text class="texte" x="30" y="404"><tspan class="fort">Fiables</tspan> : dans tous les autres cas.</text>
+
+  <circle class="numero" cx="47" cy="445" r="17"/><text class="numero-texte" x="47" y="451">2</text>
+  <text class="etape" x="76" y="452">On contrôle le fichier du département</text>
+  <g transform="translate(30 472)">
+    <rect class="cadre" width="412" height="96" rx="4"/>
+    <use href="#fichier" x="18" y="14"/>
+    <text class="note milieu" x="44" y="50">XXX</text>
+    <text class="note milieu" x="44" y="72">XXX</text>
+    <text class="note" x="90" y="30"><tspan class="fort">Refusé en entier</tspan></text>
+    <text class="note" x="90" y="51">si un même BAN ID fiable</text>
+    <text class="note" x="90" y="72">y est sur plusieurs lignes.</text>
+  </g>
+  <g transform="translate(458 472)">
+    <rect class="cadre" width="412" height="96" rx="4"/>
+    <use href="#fichier" x="18" y="14"/>
+    <path d="M28 42 h32" stroke="#666666" stroke-width="3"/>
+    <text class="note" x="90" y="30"><tspan class="fort">Refusé aussi</tspan> s'il a trop peu d'adresses :</text>
+    <text class="note" x="90" y="51">moins de 60 % du nombre que</text>
+    <text class="note" x="90" y="72">le RNB connaît dans ce département.</text>
+  </g>
+  <rect class="non" x="250" y="580" width="400" height="34" rx="17"/><text class="non-texte" x="450" y="603">✕ Rien n'est importé, l'équipe est alertée</text>
+
+  <circle class="numero" cx="47" cy="657" r="17"/><text class="numero-texte" x="47" y="663">3</text>
+  <text class="etape" x="76" y="664">On cherche l'adresse dans le RNB, dans cet ordre</text>
+  <g transform="translate(30 684)">
+    <rect class="cadre" width="240" height="446" rx="4"/>
+    <text class="texte fort" x="12" y="28">A. Même BAN ID</text>
+    <rect class="carte" x="6" y="42" width="228" height="140"/>
+    <text class="note fort" x="12" y="64">12 rue des Lilas</text>
+    <text class="note" x="12" y="88">Clé</text>
+    <text class="avant" x="12" y="108">avant 33063_AAAA_00012</text>
+    <text class="apres" x="12" y="128">après 33063_BBBB_00012</text>
+    <text class="note" x="12" y="152">BAN ID</text>
+    <text class="pareil" x="12" y="172">pareil XXX</text>
+    <text class="note" x="12" y="208">C'est la même adresse,</text>
+    <text class="note" x="12" y="229">même si sa clé a changé.</text>
+    <text class="note" x="12" y="264">Le texte (numéro, rue,</text>
+    <text class="note" x="12" y="285">commune) et la position</text>
+    <text class="note" x="12" y="306">viennent du fichier.</text>
+    <rect class="oui" x="8" y="340" width="224" height="50" rx="17"/><text class="oui-texte" x="120" y="361">✓ Clé, texte</text><text class="oui-texte" x="120" y="381">et position à jour</text>
+  </g>
+  <text class="note milieu" x="299" y="784">sinon</text>
+  <path class="fleche" d="M276 796 H323" marker-end="url(#pointe)"/>
+  <g transform="translate(330 684)">
+    <rect class="cadre" width="240" height="446" rx="4"/>
+    <text class="texte fort" x="12" y="28">B. Même clé</text>
+    <rect class="carte" x="6" y="42" width="228" height="140"/>
+    <text class="note fort" x="12" y="64">12 rue des Lilas</text>
+    <text class="note" x="12" y="88">Clé</text>
+    <text class="pareil" x="12" y="108">pareil 33063_AAAA_00012</text>
+    <text class="note" x="12" y="132">BAN ID</text>
+    <text class="avant" x="12" y="152">avant (vide)</text>
+    <text class="apres" x="12" y="172">après XXX</text>
+    <rect class="carte" x="6" y="190" width="228" height="52"/>
+    <use href="#repere" x="56" y="232"/><use href="#repere-ban" x="184" y="232"/>
+    <path class="mesure" d="M56 232 H184"/>
+    <text class="mesure-texte milieu" x="120" y="224">distance</text>
+    <text class="note" x="12" y="264">Au même endroit :</text>
+    <text class="note" x="12" y="285">moins de 60 m, ou moins</text>
+    <text class="note" x="12" y="306">de 400 m si le texte</text>
+    <text class="note" x="12" y="327">est identique.</text>
+    <rect class="oui" x="8" y="340" width="224" height="34" rx="17"/><text class="oui-texte" x="120" y="363">✓ BAN ID ajouté</text>
+    <rect class="neutre" x="8" y="384" width="224" height="50" rx="17"/><text class="neutre-texte" x="120" y="405">Autre endroit :</text><text class="neutre-texte" x="120" y="425">rien ne change</text>
+  </g>
+  <text class="note milieu" x="599" y="784">sinon</text>
+  <path class="fleche" d="M576 796 H623" marker-end="url(#pointe)"/>
+  <g transform="translate(630 684)">
+    <rect class="cadre" width="240" height="446" rx="4"/>
+    <text class="texte fort" x="12" y="28">C. Introuvable</text>
+    <rect class="carte" x="6" y="42" width="228" height="140"/>
+    <use href="#repere-ban" x="120" y="112"/>
+    <text class="note fort milieu" x="120" y="138">12 rue des Lilas</text>
+    <text class="note" x="12" y="208">Le RNB ne la connaît pas.</text>
+    <rect class="oui" x="8" y="340" width="224" height="34" rx="17"/><text class="oui-texte" x="120" y="363">✓ Adresse créée</text>
+  </g>
+  <g transform="translate(30 1144)">
+    <rect class="attention" width="840" height="68" rx="4"/>
+    <text class="texte" x="16" y="28"><tspan class="fort">Commune aux BAN ID non fiables</tspan> : on cherche par la clé seule.</text>
+    <text class="texte" x="16" y="52">Trouvée : rien ne change. Introuvable : adresse créée sans BAN ID.</text>
+  </g>
+
+  <g transform="translate(30 1226)">
+    <rect class="carte" width="840" height="44" rx="4"/>
+    <text class="texte fort" x="16" y="28">Cet import n'efface aucune adresse et ne change aucun lien avec un bâtiment.</text>
+  </g>
+
+  <path d="M30 1290 H870" stroke="#dddddd"/>
+  <g transform="translate(30 1324)">
+    <use href="#repere" x="14" y="12"/><text class="note" x="36" y="2">Adresse du RNB</text>
+    <use href="#repere-ban" x="250" y="12"/><text class="note" x="272" y="2">Adresse du fichier de la BAN</text>
+    <text class="avant" x="2" y="44">avant : ancienne valeur</text>
+    <text class="apres" x="238" y="44">après : nouvelle valeur</text>
+    <text class="pareil" x="490" y="44">pareil : valeur inchangée</text>
+  </g>
+</svg>

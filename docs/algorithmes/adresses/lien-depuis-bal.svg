@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1396" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="titre">Relier une adresse de la commune à un bâtiment</title>
+  <desc id="desc">Le point de l'adresse vient de la Base Adresse Locale (BAL), le fichier d'adresses tenu par la commune. Seules les adresses certifiées par la commune sont prises. Si une adresse a plusieurs points et que l'un est marqué "bâtiment", seul celui-là est gardé. Un bâtiment démoli ne compte pas. Si le point tombe sur un bâtiment et un seul, c'est lui. S'il ne tombe sur aucun bâtiment, ou sur plusieurs, on regarde la parcelle. Le bâtiment est trouvé si toutes ces conditions sont remplies : une seule parcelle est à 5 mètres ou moins du point, elle fait 5 hectares au plus, un bâtiment y a 90 % ou plus de sa surface, et aucun autre n'y a la moitié ou plus de la sienne. S'il manque une condition, aucun lien n'est créé. Une fois le bâtiment trouvé, on cherche l'adresse dans le RNB, par son BAN ID (l'identifiant qui ne change pas), puis par sa clé (l'ancien identifiant). Si elle manque au RNB, on la demande à la Base Adresse Nationale (BAN) et on la crée ; si la BAN ne la connaît pas ou lui donne un autre identifiant, l'adresse est refusée. Si le lien existe déjà, rien ne change ; si quelqu'un l'a retiré un jour, on ne le remet pas. Sinon l'adresse est ajoutée au bâtiment, et ses autres adresses restent.</desc>
+  <style>
+    .fond { fill: #ffffff; }
+    .titre { font-size: 30px; font-weight: bold; fill: #161616; }
+    .resume { font-size: 19px; fill: #3a3a3a; }
+    .etape { font-size: 21px; font-weight: bold; fill: #161616; }
+    .texte { font-size: 17px; fill: #3a3a3a; }
+    .note { font-size: 16px; fill: #3a3a3a; }
+    .fort { font-weight: bold; fill: #161616; }
+    .cadre { fill: #ffffff; stroke: #cecece; stroke-width: 1.5; }
+    .carte { fill: #f6f6f6; stroke: #cecece; stroke-width: 1; }
+    .rue { fill: none; stroke: #dddddd; stroke-width: 22; }
+    .batiment { fill: #cacafb; stroke: #000091; stroke-width: 2; }
+    .point { fill: #b34000; stroke: #ffffff; stroke-width: 2; }
+    .rayon { fill: #b34000; fill-opacity: 0.07; stroke: #b34000; stroke-width: 2; stroke-dasharray: 7 5; }
+    .mesure { stroke: #b34000; stroke-width: 2; }
+    .mesure-texte { font-size: 16px; font-weight: bold; fill: #b34000; }
+    .numero { fill: #000091; }
+    .numero-texte { font-size: 18px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+    .fleche { fill: none; stroke: #666666; stroke-width: 2; }
+    .oui { fill: #e3fdeb; stroke: #18753c; stroke-width: 1.5; }
+    .oui-texte { font-size: 16px; font-weight: bold; fill: #18753c; text-anchor: middle; }
+    .neutre { fill: #eeeeee; stroke: #666666; stroke-width: 1.5; }
+    .neutre-texte { font-size: 16px; font-weight: bold; fill: #3a3a3a; text-anchor: middle; }
+    .coche { font-size: 16px; font-weight: bold; fill: #18753c; }
+    .parcelle { fill: #fbf6ed; stroke: #716043; stroke-width: 2; stroke-dasharray: 2 4; }
+    .croix { fill: none; stroke: #ce0500; stroke-width: 4; }
+    .non { fill: #ffe9e9; stroke: #ce0500; stroke-width: 1.5; }
+    .non-texte { font-size: 16px; font-weight: bold; fill: #ce0500; text-anchor: middle; }
+    .doute { fill: #fff4e5; stroke: #b34000; stroke-width: 1.5; }
+    .doute-texte { font-size: 16px; font-weight: bold; fill: #b34000; text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="pointe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#666666"/></marker>
+    <g id="repere"><path class="point" d="M0 0 C-5 -10 -12 -15 -12 -23 A12 12 0 1 1 12 -23 C12 -15 5 -10 0 0 z"/><circle cx="0" cy="-23" r="4.5" fill="#ffffff"/></g>
+  </defs>
+
+  <rect class="fond" width="900" height="1396"/>
+
+  <text class="titre" x="30" y="50">Relier une adresse de la commune à un bâtiment</text>
+  <text class="resume" x="30" y="84">La commune place ses adresses sur une carte. Quel bâtiment porte celle-ci ?</text>
+
+  <circle class="numero" cx="47" cy="131" r="17"/><text class="numero-texte" x="47" y="137">1</text>
+  <text class="etape" x="76" y="138">On place le point de l'adresse sur la carte</text>
+  <g transform="translate(30 158)">
+    <rect class="carte" width="400" height="158" rx="4"/>
+    <rect class="parcelle" x="16" y="12" width="96" height="98"/>
+    <rect class="parcelle" x="120" y="12" width="160" height="98"/>
+    <rect class="parcelle" x="288" y="12" width="96" height="98"/>
+    <rect class="batiment" x="164" y="22" width="72" height="60"/>
+    <path class="rue" d="M1 131 H399"/>
+    <use href="#repere" x="200" y="133"/>
+    <text class="mesure-texte" x="220" y="137">12 rue des Lilas</text>
+  </g>
+  <text class="texte" x="460" y="182"><tspan class="fort">Le point</tspan> vient de la Base Adresse Locale</text>
+  <text class="texte" x="460" y="206">(BAL), le fichier d'adresses tenu</text>
+  <text class="texte" x="460" y="230">par la commune. Seules les adresses</text>
+  <text class="texte" x="460" y="254">certifiées par la commune sont prises.</text>
+  <text class="texte" x="460" y="290">Un bâtiment démoli ne compte pas.</text>
+
+  <circle class="numero" cx="47" cy="355" r="17"/><text class="numero-texte" x="47" y="361">2</text>
+  <text class="etape" x="76" y="362">Le point tombe-t-il sur un bâtiment, et un seul ?</text>
+  <g transform="translate(30 382)">
+    <rect class="carte" width="190" height="92" rx="4"/>
+    <rect class="batiment" x="50" y="10" width="90" height="72"/>
+    <use href="#repere" x="95" y="62"/>
+  </g>
+  <text class="texte" x="250" y="426"><tspan class="fort">Oui</tspan> : c'est lui, on passe à l'étape 4.</text>
+  <text class="texte" x="250" y="460"><tspan class="fort">Non, ou plusieurs</tspan> : on regarde la parcelle, étape 3.</text>
+
+  <circle class="numero" cx="47" cy="513" r="17"/><text class="numero-texte" x="47" y="519">3</text>
+  <text class="etape" x="76" y="520">Sinon, on cherche le bâtiment de la parcelle</text>
+  <g transform="translate(30 540)">
+    <rect class="cadre" width="412" height="394" rx="4"/>
+    <text class="texte fort" x="16" y="28">Exemple où on trouve</text>
+    <rect class="carte" x="16" y="40" width="380" height="176"/>
+    <rect class="parcelle" x="24" y="48" width="84" height="102"/>
+    <rect class="parcelle" x="116" y="48" width="180" height="102"/>
+    <rect class="parcelle" x="304" y="48" width="84" height="102"/>
+    <rect class="batiment" x="170" y="58" width="72" height="54"/>
+    <path class="rue" d="M17 172 H395"/>
+    <circle class="rayon" cx="206" cy="172" r="38"/>
+    <path class="mesure" d="M206 172 H244"/><path class="mesure" d="M244 165 V179"/>
+    <text class="mesure-texte" x="252" y="178">5 m</text>
+    <use href="#repere" x="206" y="172"/>
+    <text class="coche" x="16" y="242">✓</text><text class="note" x="38" y="242">Une seule parcelle à 5 m ou moins du point</text>
+    <text class="coche" x="16" y="266">✓</text><text class="note" x="38" y="266">Elle fait 5 hectares au plus</text>
+    <text class="coche" x="16" y="290">✓</text><text class="note" x="38" y="290">Un bâtiment y a 90 % ou plus de sa surface</text>
+    <text class="coche" x="16" y="314">✓</text><text class="note" x="38" y="314">Aucun autre n'y a la moitié ou plus de la sienne</text>
+    <rect class="oui" x="16" y="348" width="380" height="34" rx="17"/><text class="oui-texte" x="206" y="371">✓ Bâtiment trouvé</text>
+  </g>
+  <g transform="translate(458 540)">
+    <rect class="cadre" width="412" height="394" rx="4"/>
+    <text class="texte fort" x="16" y="28">Exemple où on ne trouve pas</text>
+    <rect class="carte" x="16" y="40" width="380" height="176"/>
+    <rect class="parcelle" x="38" y="48" width="164" height="102"/>
+    <rect class="parcelle" x="210" y="48" width="164" height="102"/>
+    <rect class="batiment" x="84" y="58" width="72" height="54"/>
+    <rect class="batiment" x="256" y="58" width="72" height="54"/>
+    <path class="rue" d="M17 172 H395"/>
+    <circle class="rayon" cx="206" cy="172" r="38"/>
+    <path class="mesure" d="M206 172 H244"/><path class="mesure" d="M244 165 V179"/>
+    <text class="mesure-texte" x="252" y="178">5 m</text>
+    <use href="#repere" x="206" y="172"/>
+    <text class="note" x="16" y="242">Ici, deux parcelles sont à 5 m ou moins.</text>
+    <text class="note" x="16" y="276">Il suffit qu'une condition manque :</text>
+    <text class="note" x="16" y="297">on ne choisit pas au hasard.</text>
+    <rect class="doute" x="16" y="348" width="380" height="34" rx="17"/><text class="doute-texte" x="206" y="371">? Aucun lien</text>
+  </g>
+
+  <circle class="numero" cx="47" cy="975" r="17"/><text class="numero-texte" x="47" y="981">4</text>
+  <text class="etape" x="76" y="982">On ajoute l'adresse au bâtiment trouvé</text>
+  <g transform="translate(30 1002)">
+    <rect class="cadre" width="270" height="306" rx="4"/>
+    <rect class="carte" x="16" y="14" width="238" height="74"/>
+    <use href="#repere" x="50" y="69"/>
+    <path class="fleche" d="M76 51 H122" marker-end="url(#pointe)"/>
+    <rect class="batiment" x="136" y="21" width="92" height="60"/>
+    <use href="#repere" x="182" y="69"/>
+    <text class="note fort" x="16" y="114">Le lien n'existe pas encore</text>
+    <text class="note" x="16" y="135">Si l'adresse manque au RNB,</text>
+    <text class="note" x="16" y="155">elle y est d'abord créée,</text>
+    <text class="note" x="16" y="175">d'après la Base Adresse</text>
+    <text class="note" x="16" y="195">Nationale (BAN).</text>
+    <text class="note" x="16" y="218">Les autres adresses</text>
+    <text class="note" x="16" y="238">du bâtiment restent.</text>
+    <rect class="oui" x="16" y="258" width="238" height="34" rx="17"/><text class="oui-texte" x="135" y="281">✓ Adresse ajoutée</text>
+  </g>
+  <g transform="translate(315 1002)">
+    <rect class="cadre" width="270" height="306" rx="4"/>
+    <rect class="carte" x="16" y="14" width="238" height="74"/>
+    <rect class="batiment" x="89" y="21" width="92" height="60"/>
+    <use href="#repere" x="135" y="69"/>
+    <text class="note fort" x="16" y="114">Le lien existe déjà</text>
+    <text class="note" x="16" y="135">Ou quelqu'un l'a retiré</text>
+    <text class="note" x="16" y="155">un jour : on ne le remet pas.</text>
+    <rect class="neutre" x="16" y="258" width="238" height="34" rx="17"/><text class="neutre-texte" x="135" y="281">Rien ne change</text>
+  </g>
+  <g transform="translate(600 1002)">
+    <rect class="cadre" width="270" height="306" rx="4"/>
+    <rect class="carte" x="16" y="14" width="238" height="74"/>
+    <use href="#repere" x="50" y="69"/>
+    <path class="croix" d="M90 41 l20 20 M110 41 l-20 20"/>
+    <rect class="batiment" x="136" y="21" width="92" height="60"/>
+    <text class="note fort" x="16" y="114">L'adresse manque au RNB,</text>
+    <text class="note" x="16" y="135">et la BAN ne la connaît pas</text>
+    <text class="note" x="16" y="155">ou lui donne un autre</text>
+    <text class="note" x="16" y="175">identifiant.</text>
+    <rect class="non" x="16" y="258" width="238" height="34" rx="17"/><text class="non-texte" x="135" y="281">✕ Adresse refusée</text>
+  </g>
+
+  <path d="M30 1332 H870" stroke="#dddddd"/>
+  <g transform="translate(30 1366)">
+    <use href="#repere" x="14" y="12"/><text class="note" x="36" y="2">Point de l'adresse</text>
+    <rect class="batiment" x="212" y="-16" width="24" height="24"/><text class="note" x="246" y="2">Bâtiment du RNB</text>
+    <rect class="parcelle" x="422" y="-16" width="24" height="24"/><text class="note" x="456" y="2">Parcelle (terrain)</text>
+    <circle class="rayon" cx="644" cy="-4" r="14"/><text class="note" x="668" y="2">5 m autour du point</text>
+  </g>
+</svg>

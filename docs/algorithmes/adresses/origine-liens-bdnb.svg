@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 960" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="titre">D'où viennent les premiers liens bâtiment-adresse</title>
+  <desc id="desc">Au démarrage, le RNB, le Référentiel national des bâtiments, a repris les liens entre bâtiments et adresses de la BDNB, la Base de données nationale des bâtiments, tenue par le CSTB, le centre public de recherche sur le bâtiment. Ces liens ont été repris tels quels, sans être recalculés. Chaque bâtiment de la BDNB est comparé aux bâtiments du RNB qu'il touche. Si moins de 10 % de la surface de chacun est commune, le bâtiment est créé avec ses adresses : c'est le cas le plus courant. Si un seul bâtiment du RNB est le même, chacun couvrant 85 % ou plus de l'autre, les adresses manquantes sont ajoutées au bâtiment du RNB. Si les deux se recouvrent en partie seulement, ou si plusieurs bâtiments correspondent, ni le bâtiment ni ses adresses ne sont repris. Quand la BDNB n'a pas la vraie forme du bâtiment, il est réduit à un point, et un point situé dans un seul bâtiment du RNB suffit pour lui ajouter les adresses. Un bâtiment de la BDNB trop petit n'est pas repris non plus. Cette reprise a été faite en métropole, en décembre 2023, et en février 2024 pour le Nord et des bâtiments voisins. Elle n'a pas été refaite depuis : les liens changent maintenant avec les fichiers d'adresses des communes, les contributions et la remise à jour des adresses.</desc>
+  <style>
+    .fond { fill: #ffffff; }
+    .titre { font-size: 30px; font-weight: bold; fill: #161616; }
+    .resume { font-size: 19px; fill: #3a3a3a; }
+    .etape { font-size: 21px; font-weight: bold; fill: #161616; }
+    .texte { font-size: 17px; fill: #3a3a3a; }
+    .note { font-size: 16px; fill: #3a3a3a; }
+    .fort { font-weight: bold; fill: #161616; }
+    .cadre { fill: #ffffff; stroke: #cecece; stroke-width: 1.5; }
+    .carte { fill: #f6f6f6; stroke: #cecece; stroke-width: 1; }
+    .rue { fill: none; stroke: #dddddd; stroke-width: 22; }
+    .batiment { fill: #cacafb; stroke: #000091; stroke-width: 2; }
+    .point { fill: #b34000; stroke: #ffffff; stroke-width: 2; }
+    .mesure-texte { font-size: 16px; font-weight: bold; fill: #b34000; }
+    .numero { fill: #000091; }
+    .numero-texte { font-size: 18px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+    .oui { fill: #e3fdeb; stroke: #18753c; stroke-width: 1.5; }
+    .oui-texte { font-size: 16px; font-weight: bold; fill: #18753c; text-anchor: middle; }
+    .batiment-propose { fill: #ffffff; stroke: #000091; stroke-width: 2; stroke-dasharray: 6 4; }
+    .doute { fill: #fff4e5; stroke: #b34000; stroke-width: 1.5; }
+    .doute-texte { font-size: 16px; font-weight: bold; fill: #b34000; text-anchor: middle; }
+  </style>
+  <defs>
+    <g id="repere"><path class="point" d="M0 0 C-5 -10 -12 -15 -12 -23 A12 12 0 1 1 12 -23 C12 -15 5 -10 0 0 z"/><circle cx="0" cy="-23" r="4.5" fill="#ffffff"/></g>
+  </defs>
+
+  <rect class="fond" width="900" height="960"/>
+
+  <text class="titre" x="30" y="50">D'où viennent les premiers liens bâtiment-adresse</text>
+  <text class="resume" x="30" y="84">Au démarrage, le RNB a repris les liens d'une autre base, la BDNB.</text>
+
+  <circle class="numero" cx="47" cy="137" r="17"/><text class="numero-texte" x="47" y="143">1</text>
+  <text class="etape" x="76" y="144">La BDNB donne la forme de chaque bâtiment et ses adresses</text>
+  <g transform="translate(30 168)">
+    <rect class="carte" width="400" height="180" rx="4"/>
+    <path class="rue" d="M1 162 H399"/>
+    <rect class="batiment-propose" x="70" y="36" width="130" height="92"/>
+    <use href="#repere" x="135" y="116"/>
+    <text class="mesure-texte" x="214" y="98">12 rue des Lilas</text>
+  </g>
+  <text class="texte" x="460" y="190"><tspan class="fort">BDNB</tspan> : Base de données nationale</text>
+  <text class="texte" x="460" y="213">des bâtiments, tenue par le CSTB, le centre</text>
+  <text class="texte" x="460" y="236">public de recherche sur le bâtiment.</text>
+  <text class="texte" x="460" y="269"><tspan class="fort">RNB</tspan> : Référentiel national des bâtiments.</text>
+  <text class="texte" x="460" y="302">Le RNB a repris ces liens tels quels,</text>
+  <text class="texte" x="460" y="325">sans les recalculer.</text>
+
+  <circle class="numero" cx="47" cy="397" r="17"/><text class="numero-texte" x="47" y="403">2</text>
+  <text class="etape" x="76" y="404">On compare ce bâtiment à ceux déjà présents dans le RNB</text>
+
+  <g transform="translate(30 428)">
+    <rect class="cadre" width="270" height="336" rx="4"/>
+    <text class="texte fort" x="16" y="30">Presque rien en commun</text>
+    <rect class="carte" x="16" y="44" width="238" height="140"/>
+    <rect class="batiment" x="154" y="78" width="76" height="72"/>
+    <rect class="batiment-propose" x="40" y="78" width="92" height="72"/>
+    <use href="#repere" x="86" y="130"/>
+    <text class="note" x="16" y="208">Moins de 10 % de la surface</text>
+    <text class="note" x="16" y="229">de chacun est commune.</text>
+    <text class="note" x="16" y="250">Le cas le plus courant.</text>
+    <rect class="oui" x="16" y="266" width="238" height="56" rx="17"/><text class="oui-texte" x="135" y="289">✓ Bâtiment créé,</text><text class="oui-texte" x="135" y="310">avec ses adresses</text>
+  </g>
+  <g transform="translate(315 428)">
+    <rect class="cadre" width="270" height="336" rx="4"/>
+    <text class="texte fort" x="16" y="30">Le même bâtiment</text>
+    <rect class="carte" x="16" y="44" width="238" height="140"/>
+    <rect class="batiment" x="87" y="78" width="92" height="74"/>
+    <rect class="batiment-propose" fill-opacity="0.5" x="92" y="74" width="92" height="74"/>
+    <use href="#repere" x="136" y="130"/>
+    <text class="note" x="16" y="208">Chacun couvre 85 % ou plus</text>
+    <text class="note" x="16" y="229">de l'autre.</text>
+    <rect class="oui" x="16" y="266" width="238" height="56" rx="17"/><text class="oui-texte" x="135" y="289">✓ Adresses manquantes</text><text class="oui-texte" x="135" y="310">ajoutées</text>
+  </g>
+  <g transform="translate(600 428)">
+    <rect class="cadre" width="270" height="336" rx="4"/>
+    <text class="texte fort" x="16" y="30">On ne peut pas trancher</text>
+    <rect class="carte" x="16" y="44" width="238" height="140"/>
+    <rect class="batiment" x="110" y="66" width="92" height="74"/>
+    <rect class="batiment-propose" fill-opacity="0.5" x="64" y="86" width="92" height="74"/>
+    <use href="#repere" x="88" y="144"/>
+    <text class="note" x="16" y="208">Ils se recouvrent en partie</text>
+    <text class="note" x="16" y="229">seulement, ou plusieurs</text>
+    <text class="note" x="16" y="250">bâtiments correspondent.</text>
+    <rect class="doute" x="16" y="266" width="238" height="56" rx="17"/><text class="doute-texte" x="135" y="289">? Ni bâtiment ni adresse</text><text class="doute-texte" x="135" y="310">repris</text>
+  </g>
+
+  <g transform="translate(30 784)">
+    <rect class="carte" width="840" height="96" rx="4"/>
+    <text class="texte" x="16" y="30"><tspan class="fort">En métropole</tspan> : décembre 2023, et février 2024 pour le Nord et des bâtiments voisins.</text>
+    <text class="texte" x="16" y="54">Pas refait depuis : les liens changent maintenant avec les fichiers d'adresses</text>
+    <text class="texte" x="16" y="78">des communes, les contributions et la remise à jour des adresses.</text>
+  </g>
+
+  <path d="M30 900 H870" stroke="#dddddd"/>
+  <g transform="translate(30 932)">
+    <rect class="batiment-propose" x="2" y="-16" width="24" height="24"/><text class="note" x="36" y="2">Bâtiment de la BDNB</text>
+    <rect class="batiment" x="252" y="-16" width="24" height="24"/><text class="note" x="286" y="2">Bâtiment du RNB</text>
+    <use href="#repere" x="472" y="12"/><text class="note" x="494" y="2">Adresse donnée par la BDNB</text>
+  </g>
+</svg>
