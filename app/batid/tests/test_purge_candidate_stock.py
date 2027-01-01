@@ -23,6 +23,7 @@ from batid.management.commands.purge_candidate_stock import (
     copy_archive,
     first_s3_store,
     reduce_candidates,
+    restore_candidates,
     second_s3_store,
     verify_archive,
 )
@@ -596,6 +597,117 @@ class TestChunkReader(SimpleTestCase):
         reads = [reader.read(10) for _ in range(4)]
 
         self.assertEqual(reads, [content[:10], content[10:20], content[20:], b""])
+
+
+def _indexes() -> list[tuple]:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT indexname, indexdef FROM pg_indexes "
+            "WHERE tablename = 'batid_candidate' ORDER BY 1"
+        )
+        return cursor.fetchall()
+
+
+class TestRestoreCandidates(CandidateArchiveTestCase):
+    def setUp(self):
+        super().setUp()
+        _candidate(source_id="ACCEPTED", details=CREATION)
+        _candidate(
+            source_id="REFUSED_TWICE",
+            created=_day(2025, 9),
+            inspected=_day(2025, 10),
+            details=AMBIGUOUS,
+        )
+        _candidate(source_id="REFUSED_TWICE", details=TOO_SMALL)
+        _candidate(source_id="PENDING")
+        self.archived = list(Candidate.objects.order_by("id").values())
+        self.indexes = _indexes()
+        self.name = self._archive_verify_and_copy()
+        self._reduce(self.name)
+        self.assertEqual(Candidate.objects.count(), 2)
+
+    def _assert_restore_stops(self, message: str) -> None:
+        before = _state()
+        with self.assertRaisesRegex(CandidateArchiveError, message):
+            restore_candidates(name=self.name, store=self.first)
+        self.assertEqual(_state(), before)
+        self.assertEqual(_indexes(), self.indexes)
+
+    def test_the_archived_table_is_back(self):
+        """
+        Input: 4 candidates reduced to 2, then the action 'restore' of the command.
+        Expected: the 4 candidates with all their columns, the same indexes, and a new
+        candidate gets an id never used.
+        """
+        call_command(
+            "purge_candidate_stock",
+            "restore",
+            f"--name={self.name}",
+            f"--local-dir={self.directory}",
+        )
+
+        self.assertEqual(list(Candidate.objects.order_by("id").values()), self.archived)
+        self.assertEqual(_indexes(), self.indexes)
+        self.assertGreater(_candidate(source_id="NEW").id, self.archived[-1]["id"])
+
+    def test_a_restored_table_can_be_reduced_again(self):
+        """
+        Input: a table reduced, restored, then reduced again with the same archive.
+        Expected: the same rows as after the first reduction.
+        """
+        reduced = list(Candidate.objects.order_by("id").values())
+
+        restore_candidates(name=self.name, store=self.first)
+        self._reduce(self.name)
+
+        self.assertEqual(list(Candidate.objects.order_by("id").values()), reduced)
+
+    def test_a_candidate_added_since_stops_the_restore(self):
+        """
+        Input: a candidate proposed by an import after the reduction.
+        Expected: an error, the table and its indexes unchanged.
+        """
+        _candidate(source_id="NEW")
+        self._assert_restore_stops("^1 candidates are newer than the archive")
+
+    def test_a_candidate_inspected_since_stops_the_restore(self):
+        """
+        Input: the pending candidate is refused after the reduction.
+        Expected: an error, the table and its indexes unchanged.
+        """
+        Candidate.objects.filter(source_id="PENDING").update(
+            inspected_at=_day(2027), inspection_details=TOO_SMALL
+        )
+        self._assert_restore_stops("^1 candidates are newer than the archive")
+
+    def test_missing_or_empty_check_table_stops_the_restore(self):
+        """
+        Input: the check table emptied, as after a crash of the database, then dropped,
+        then filled again by 'verify'.
+        Expected: an error asking for 'verify' twice, then the 4 candidates are back.
+        """
+        with connection.cursor() as cursor:
+            cursor.execute(f"TRUNCATE {CHECK_TABLE}")
+        self._assert_restore_stops("holds 0 candidates, archived 4: run 'verify' first")
+        self._drop_check_table()
+        self._assert_restore_stops("holds None candidates, archived 4: run 'verify'")
+
+        verify_archive(name=self.name, store=self.first)
+        restore_candidates(name=self.name, store=self.first)
+        self.assertEqual(list(Candidate.objects.order_by("id").values()), self.archived)
+
+    def test_altered_check_table_is_rolled_back(self):
+        """
+        Input: the RNB ID of one creation altered in the check table, same number of rows.
+        Expected: an error after the reload, the reduced table and its indexes back.
+        """
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"UPDATE {CHECK_TABLE} SET inspection_details = %s "
+                "WHERE source_id = 'ACCEPTED'",
+                [json.dumps({**CREATION, "rnb_id": "OTHER"})],
+            )
+        self._assert_restore_stops("^the restored table differs from the archive")
 
 
 @mock_aws

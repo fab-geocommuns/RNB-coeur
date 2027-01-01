@@ -433,6 +433,88 @@ def reduce_candidates(*, name: str, first: Store, second: Store) -> None:
     print(f"Size: {size_before} before, {_candidate_table_size()} after")
 
 
+def restore_candidates(*, name: str, store: Store) -> None:
+    """Put the archived table back after 'reduce', as long as nothing changed since.
+    The counters of the imports stay filled."""
+    proof = _read_record(store=store, name=_proof_name(name), action="verify")
+
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("SET LOCAL lock_timeout = '5s'")
+        cursor.execute("LOCK TABLE batid_candidate IN SHARE MODE")
+        _check_reloaded_archive(cursor=cursor, rows=proof["rows"])
+        _check_nothing_new(cursor)
+
+        cursor.execute("LOCK TABLE batid_candidate IN ACCESS EXCLUSIVE MODE")
+        cursor.execute("TRUNCATE batid_candidate")
+        # Filling a table without its indexes, then creating them, is much faster
+        indexes = _drop_indexes(cursor)
+        cursor.execute(f"INSERT INTO batid_candidate SELECT * FROM {CHECK_TABLE}")
+        rows, checksum = _content_checksum(CANDIDATE_TABLE)
+        if (rows, checksum) != (proof["rows"], proof["checksum"]):
+            raise CandidateArchiveError(
+                f"the restored table differs from the archive: {rows} candidates, "
+                f"checksum {checksum}, archived {proof['rows']}, checksum "
+                f"{proof['checksum']}"
+            )
+        print(f"Rows back: {rows}, checksum {checksum}")
+        for index_name, definition in indexes:
+            cursor.execute(definition)
+            print(f"Index back: {index_name}")
+
+    with connection.cursor() as cursor:
+        cursor.execute("VACUUM (ANALYZE) batid_candidate")
+    print(f"Restored: {rows} candidates, {_candidate_table_size()}")
+
+
+def _check_reloaded_archive(*, cursor, rows: int) -> None:
+    """A crash of the database empties the check table, which is not logged."""
+    cursor.execute("SELECT to_regclass(%s)", [CHECK_TABLE])
+    found = None
+    if cursor.fetchone()[0]:
+        cursor.execute(f"SELECT count(*) FROM {CHECK_TABLE}")
+        found = cursor.fetchone()[0]
+    if found != rows:
+        raise CandidateArchiveError(
+            f"{CHECK_TABLE} holds {found} candidates, archived {rows}: run 'verify' "
+            "first"
+        )
+
+
+def _check_nothing_new(cursor) -> None:
+    """An import or an inspection launched since 'reduce' would be lost."""
+    cursor.execute(f"""
+        SELECT count(*)
+        FROM batid_candidate c
+        LEFT JOIN {CHECK_TABLE} a ON a.id = c.id
+        WHERE a.id IS NULL
+            OR a.inspected_at IS DISTINCT FROM c.inspected_at
+            OR a.source_version IS DISTINCT FROM c.source_version
+        """)
+    changed = cursor.fetchone()[0]
+    if changed:
+        raise CandidateArchiveError(
+            f"{changed} candidates are newer than the archive: restoring it would "
+            "lose them"
+        )
+
+
+def _drop_indexes(cursor) -> list[tuple[str, str]]:
+    """Name and definition of the indexes dropped: all but the primary key."""
+    cursor.execute("""
+        SELECT c.relname, pg_get_indexdef(i.indexrelid)
+        FROM pg_index i
+        JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE i.indrelid = 'batid_candidate'::regclass AND NOT i.indisprimary
+        ORDER BY 1
+        """)
+    indexes = cursor.fetchall()
+    for index_name, _ in indexes:
+        cursor.execute(
+            sql.SQL("DROP INDEX {index}").format(index=sql.Identifier(index_name))
+        )
+    return indexes
+
+
 def _object_names(name: str) -> tuple[str, str]:
     return f"{name}.csv.gz", f"{name}_missing_rnb_ids.csv.gz"
 
@@ -619,11 +701,14 @@ def _candidate_table_size() -> str:
 class Command(BaseCommand):
     help = (
         "Archive the candidates, check the archive, copy it to a second bucket, then "
-        "reduce the table. The four actions are launched one by one, in this order."
+        "reduce the table. The four actions are launched one by one, in this order. "
+        "'restore' puts the archived table back."
     )
 
     def add_arguments(self, parser):
-        parser.add_argument("action", choices=["archive", "verify", "copy", "reduce"])
+        parser.add_argument(
+            "action", choices=["archive", "verify", "copy", "reduce", "restore"]
+        )
         parser.add_argument("--name", help="Name printed by 'archive'")
         parser.add_argument(
             "--second-bucket", help="Private Scaleway bucket of the second copy"
@@ -653,6 +738,8 @@ class Command(BaseCommand):
                     first=self._first_store(options),
                     second=self._second_store(options),
                 )
+            elif action == "restore":
+                restore_candidates(name=name, store=self._first_store(options))
             else:
                 reduce_candidates(
                     name=name,
