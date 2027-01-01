@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1140" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="titre">Nettoyages déjà faits dans le RNB</title>
+  <desc id="desc">Deux nettoyages ont été faits, une seule fois chacun. Le 8 octobre 2024, un bâtiment a été désactivé si quatre conditions étaient vraies : la carte de l'IGN le dit construction légère et le relie à cet identifiant du RNB, plus de 90 % de sa surface est dans cette construction, il touche un autre bâtiment du RNB, et il fait moins de 40 m². S'il en manque une, il a été gardé. Le 6 novembre 2025, les bâtiments de moins de 5 m² ont été désactivés ; 5 m² est gardé, et un point sans contour est gardé car sa surface est inconnue. Un identifiant désactivé sort du RNB mais reste dans l'historique et peut être réactivé. Aujourd'hui, l'import refuse ces deux cas, et l'édition refuse un contour de moins de 5 m².</desc>
+  <style>
+    .fond { fill: #ffffff; }
+    .titre { font-size: 30px; font-weight: bold; fill: #161616; }
+    .resume { font-size: 19px; fill: #3a3a3a; }
+    .etape { font-size: 21px; font-weight: bold; fill: #161616; }
+    .texte { font-size: 17px; fill: #3a3a3a; }
+    .note { font-size: 16px; fill: #3a3a3a; }
+    .fort { font-weight: bold; fill: #161616; }
+    .cadre { fill: #ffffff; stroke: #cecece; stroke-width: 1.5; }
+    .carte { fill: #f6f6f6; stroke: #cecece; stroke-width: 1; }
+    .batiment { fill: #cacafb; stroke: #000091; stroke-width: 2; }
+    .propose-bord { fill: none; stroke: #000091; stroke-width: 2; stroke-dasharray: 6 4; }
+    .desactive { fill: #eeeeee; stroke: #666666; stroke-width: 2; }
+    .croix { stroke: #666666; stroke-width: 2; }
+    .point { fill: #b34000; stroke: #ffffff; stroke-width: 2; }
+    .numero { fill: #000091; }
+    .numero-texte { font-size: 18px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+    .fleche { fill: none; stroke: #666666; stroke-width: 2; }
+    .oui { fill: #e3fdeb; stroke: #18753c; stroke-width: 1.5; }
+    .oui-texte { font-size: 16px; font-weight: bold; fill: #18753c; text-anchor: middle; }
+    .refus { fill: #ffe9e9; stroke: #ce0500; stroke-width: 1.5; }
+    .refus-texte { font-size: 16px; font-weight: bold; fill: #ce0500; text-anchor: middle; }
+    .doute { fill: #fff4e5; stroke: #b34000; stroke-width: 1.5; }
+    .doute-texte { font-size: 16px; font-weight: bold; fill: #b34000; text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="pointe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#666666"/></marker>
+    <g id="repere"><path class="point" d="M0 0 C-5 -10 -12 -15 -12 -23 A12 12 0 1 1 12 -23 C12 -15 5 -10 0 0 z"/><circle cx="0" cy="-23" r="4.5" fill="#ffffff"/></g>
+  </defs>
+
+  <rect class="fond" width="900" height="1140"/>
+
+  <text class="titre" x="30" y="50">Nettoyages déjà faits dans le RNB</text>
+  <text class="resume" x="30" y="84">Deux nettoyages, faits une seule fois chacun, pour retirer du RNB</text>
+  <text class="resume" x="30" y="109">ce qui n'est sans doute pas un vrai bâtiment.</text>
+
+  <!-- Étape 1 -->
+  <circle class="numero" cx="47" cy="150" r="17"/><text class="numero-texte" x="47" y="156">1</text>
+  <text class="etape" x="76" y="157">Le 8 octobre 2024 : les constructions légères</text>
+  <text class="texte" x="30" y="191">L'IGN, l'institut qui cartographie la France, repère les constructions légères,</text>
+  <text class="texte" x="30" y="214">comme un abri ou une cabane. Un bâtiment du RNB a été désactivé seulement si :</text>
+  <g transform="translate(30 230)">
+    <rect class="carte" width="840" height="118" rx="4"/>
+    <text class="note" x="16" y="28">• la carte de l'IGN dit que c'est une construction légère, et la relie à ce bâtiment du RNB,</text>
+    <text class="note" x="16" y="52">• <tspan class="fort">et</tspan> plus de 90 % de sa surface est à l'intérieur de cette construction,</text>
+    <text class="note" x="16" y="76">• <tspan class="fort">et</tspan> il touche un autre bâtiment du RNB,</text>
+    <text class="note" x="16" y="100">• <tspan class="fort">et</tspan> il fait moins de 40 m².</text>
+  </g>
+  <g transform="translate(30 364)">
+    <rect class="cadre" width="412" height="238" rx="4"/>
+    <text class="texte fort" x="16" y="28">Tout est vrai</text>
+    <rect class="carte" x="16" y="40" width="380" height="112"/>
+    <rect class="batiment" x="140" y="56" width="80" height="80"/>
+    <rect class="desactive" x="220" y="88" width="40" height="48"/><path class="croix" d="M220 88 L260 136 M260 88 L220 136"/>
+    <rect class="propose-bord" x="217" y="84" width="47" height="56"/>
+    <text class="note" x="276" y="118">30 m²</text>
+    <text class="note" x="16" y="178">Petit, et collé à un autre bâtiment.</text>
+    <rect class="refus" x="16" y="192" width="380" height="34" rx="17"/><text class="refus-texte" x="206" y="215">✕ Désactivé</text>
+  </g>
+  <g transform="translate(458 364)">
+    <rect class="cadre" width="412" height="238" rx="4"/>
+    <text class="texte fort" x="16" y="28">Une condition manque</text>
+    <rect class="carte" x="16" y="40" width="380" height="112"/>
+    <rect class="batiment" x="50" y="68" width="40" height="48"/>
+    <rect class="propose-bord" x="46" y="64" width="48" height="56"/>
+    <text class="note" x="46" y="141">isolé</text>
+    <rect class="batiment" x="190" y="48" width="80" height="72"/>
+    <rect class="batiment" x="270" y="60" width="80" height="60"/>
+    <rect class="propose-bord" x="267" y="56" width="87" height="68"/>
+    <text class="note" x="270" y="144">75 m²</text>
+    <text class="note" x="16" y="178">Isolé ou grand, c'est plus souvent un vrai bâtiment.</text>
+    <rect class="oui" x="16" y="192" width="380" height="34" rx="17"/><text class="oui-texte" x="206" y="215">✓ Gardé</text>
+  </g>
+
+  <!-- Étape 2 -->
+  <circle class="numero" cx="47" cy="644" r="17"/><text class="numero-texte" x="47" y="650">2</text>
+  <text class="etape" x="76" y="651">Le 6 novembre 2025 : les bâtiments de moins de 5 m²</text>
+  <g transform="translate(30 670)">
+    <rect class="cadre" width="270" height="202" rx="4"/>
+    <text class="texte fort" x="16" y="28">4 m²</text>
+    <rect class="carte" x="16" y="40" width="238" height="110"/>
+    <rect class="desactive" x="115" y="75" width="40" height="40"/><path class="croix" d="M115 75 L155 115 M155 75 L115 115"/>
+    <rect class="refus" x="16" y="158" width="238" height="34" rx="17"/><text class="refus-texte" x="135" y="181">✕ Désactivé</text>
+  </g>
+  <g transform="translate(315 670)">
+    <rect class="cadre" width="270" height="202" rx="4"/>
+    <text class="texte fort" x="16" y="28">5 m² tout juste</text>
+    <rect class="carte" x="16" y="40" width="238" height="110"/>
+    <rect class="batiment" x="115" y="70" width="40" height="50"/>
+    <rect class="oui" x="16" y="158" width="238" height="34" rx="17"/><text class="oui-texte" x="135" y="181">✓ Gardé</text>
+  </g>
+  <g transform="translate(600 670)">
+    <rect class="cadre" width="270" height="202" rx="4"/>
+    <text class="texte fort" x="16" y="28">Un point, sans contour</text>
+    <rect class="carte" x="16" y="40" width="238" height="110"/>
+    <use href="#repere" x="135" y="112"/>
+    <rect class="doute" x="16" y="158" width="238" height="34" rx="17"/><text class="doute-texte" x="135" y="181">? Surface inconnue, gardé</text>
+  </g>
+
+  <!-- Étape 3 -->
+  <circle class="numero" cx="47" cy="914" r="17"/><text class="numero-texte" x="47" y="920">3</text>
+  <text class="etape" x="76" y="921">Un bâtiment désactivé n'est pas effacé</text>
+  <g transform="translate(30 940)">
+    <rect class="carte" width="300" height="106" rx="4"/>
+    <rect class="batiment" x="26" y="30" width="46" height="46"/>
+    <path class="fleche" d="M84 53 H130" marker-end="url(#pointe)"/>
+    <rect class="desactive" x="142" y="30" width="46" height="46"/><path class="croix" d="M142 30 L188 76 M188 30 L142 76"/>
+    <text class="note" x="200" y="58">désactivé</text>
+  </g>
+  <text class="texte" x="356" y="958">Il ne compte plus dans le RNB, mais son identifiant reste</text>
+  <text class="texte" x="356" y="981">dans l'historique. On peut le réactiver.</text>
+  <text class="texte" x="356" y="1014"><tspan class="fort">Aujourd'hui</tspan>, l'import de la carte de l'IGN refuse toute</text>
+  <text class="texte" x="356" y="1037">construction légère et tout bâtiment de moins de 5 m².</text>
+  <text class="texte" x="356" y="1060">On ne peut pas non plus dessiner un contour si petit.</text>
+
+  <!-- Légende -->
+  <path d="M30 1084 H870" stroke="#dddddd"/>
+  <g transform="translate(30 1116)">
+    <rect class="batiment" x="1" y="-16" width="24" height="24"/><text class="note" x="34" y="2">Bâtiment du RNB</text>
+    <rect class="propose-bord" x="184" y="-16" width="24" height="24"/><text class="note" x="217" y="2">Construction légère (IGN)</text>
+    <g transform="translate(434 -16)"><rect class="desactive" width="24" height="24"/><path class="croix" d="M0 0 L24 24 M24 0 L0 24"/></g><text class="note" x="467" y="2">Désactivé</text>
+    <use href="#repere" x="584" y="12"/><text class="note" x="606" y="2">Point du RNB</text>
+  </g>
+</svg>
