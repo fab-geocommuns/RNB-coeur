@@ -1,0 +1,4 @@
+uid_adresse;cle_interop;commune_insee;commune_nom;commune_deleguee_insee;commune_deleguee_nom;voie_nom;lieudit_complement_nom;numero;suffixe;position;x;y;long;lat;cad_parcelles;source;date_der_maj;certification_commune
+ @a:11111111-1111-4111-8111-111111111111 @v:6774fb63-b1dc-47a0-8b7f-c86b58ebe3ed @c:44f8e526-50a5-4177-a997-7f8f2023a60e;01001_0001_00001;01001;Ville;;;Rue A;;1;;bâtiment;0;0;1.0005;45.0005;;commune;2026-11-01;1
+ @a:22222222-2222-4222-8222-222222222222 @v:6774fb63-b1dc-47a0-8b7f-c86b58ebe3ed @c:44f8e526-50a5-4177-a997-7f8f2023a60e;01001_0001_00002;01001;Ville;;;Rue A;;2;;bâtiment;0;0;1.0105;45.0005;;commune;2026-11-01;1
+ @a:33333333-3333-4333-8333-333333333333 @v:6774fb63-b1dc-47a0-8b7f-c86b58ebe3ed @c:44f8e526-50a5-4177-a997-7f8f2023a60e;01001_0001_00003;01001;Ville;;;Rue A;;3;;bâtiment;0;0;1.0205;45.0005;;commune;2026-11-01;1
