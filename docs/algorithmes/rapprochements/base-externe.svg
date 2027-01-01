@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1380" role="img" aria-labelledby="titre desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="titre">Retrouver le bâtiment d'une base externe</title>
+  <desc id="desc">Une base externe décrit un lieu par un point, une adresse et un nom. On cherche à quels bâtiments du RNB il correspond, en trois étapes, et on s'arrête dès qu'une étape trouve. Étape 1, par le point : le bâtiment qui contient le point, sinon le plus proche s'il est à 8 mètres ou moins et que le suivant est à au moins 10 mètres et au moins 3 fois plus loin, ou qu'il n'y en a aucun autre à 30 mètres ou moins. Seuls les bâtiments existants comptent à cette étape. Étape 2, par l'adresse : si la base nationale des adresses donne une réponse au numéro près, qu'elle note elle-même 0,8 sur 1 ou plus, on garde tous les bâtiments du RNB qui portent cette adresse, à 100 mètres ou moins du point, ou dans toute la France s'il n'y a pas de point. Étape 3, par le nom, sautée s'il manque le nom ou le point : on cherche le nom dans OpenStreetMap jusqu'à environ 3,5 kilomètres de chaque côté du point, et jusqu'à 5 kilomètres outre-mer ; si le premier résultat est un lieu précis, on refait l'étape 1 autour de ce lieu. Si rien n'est trouvé, le lieu reste sans identifiant RNB. L'équipe du RNB lance cette recherche à la main, une base à la fois, et adapte parfois l'ordre et les réglages.</desc>
+  <style>
+    .fond { fill: #ffffff; }
+    .titre { font-size: 30px; font-weight: bold; fill: #161616; }
+    .resume { font-size: 19px; fill: #3a3a3a; }
+    .etape { font-size: 21px; font-weight: bold; fill: #161616; }
+    .texte { font-size: 17px; fill: #3a3a3a; }
+    .note { font-size: 16px; fill: #3a3a3a; }
+    .fort { font-weight: bold; fill: #161616; }
+    .cadre { fill: #ffffff; stroke: #cecece; stroke-width: 1.5; }
+    .carte { fill: #f6f6f6; stroke: #cecece; stroke-width: 1; }
+    .rue { fill: none; stroke: #dddddd; stroke-width: 22; }
+    .batiment { fill: #cacafb; stroke: #000091; stroke-width: 2; }
+    .point { fill: #b34000; stroke: #ffffff; stroke-width: 2; }
+    .rayon { fill: #b34000; fill-opacity: 0.07; stroke: #b34000; stroke-width: 2; stroke-dasharray: 7 5; }
+    .mesure { stroke: #b34000; stroke-width: 2; }
+    .mesure-texte { font-size: 16px; font-weight: bold; fill: #b34000; }
+    .numero { fill: #000091; }
+    .numero-texte { font-size: 18px; font-weight: bold; fill: #ffffff; text-anchor: middle; }
+    .fleche { fill: none; stroke: #666666; stroke-width: 2; }
+    .oui { fill: #e3fdeb; stroke: #18753c; stroke-width: 1.5; }
+    .oui-texte { font-size: 16px; font-weight: bold; fill: #18753c; text-anchor: middle; }
+    .neutre { fill: #eeeeee; stroke: #666666; stroke-width: 1.5; }
+    .neutre-texte { font-size: 16px; font-weight: bold; fill: #3a3a3a; text-anchor: middle; }
+    .lieu { fill: #ffffff; stroke: #b34000; stroke-width: 2.5; }
+    .doute { fill: #fff4e5; stroke: #b34000; stroke-width: 1.5; }
+    .doute-texte { font-size: 16px; font-weight: bold; fill: #b34000; text-anchor: middle; }
+    .centre { text-anchor: middle; }
+  </style>
+  <defs>
+    <marker id="pointe" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#666666"/></marker>
+    <g id="repere"><path class="point" d="M0 0 C-5 -10 -12 -15 -12 -23 A12 12 0 1 1 12 -23 C12 -15 5 -10 0 0 z"/><circle cx="0" cy="-23" r="4.5" fill="#ffffff"/></g>
+    <g id="lieu"><path class="lieu" d="M0 0 C-5 -10 -12 -15 -12 -23 A12 12 0 1 1 12 -23 C12 -15 5 -10 0 0 z"/><circle cx="0" cy="-23" r="4.5" fill="#b34000"/></g>
+  </defs>
+
+  <rect class="fond" width="900" height="1380"/>
+
+  <text class="titre" x="30" y="50">Retrouver le bâtiment d'une base externe</text>
+  <text class="resume" x="30" y="84">À quels bâtiments du RNB (référentiel national des bâtiments) correspond ce lieu ?</text>
+
+  <!-- Example row -->
+  <rect class="carte" x="30" y="106" width="840" height="58" rx="4"/>
+  <text class="texte" x="46" y="141">Exemple :</text>
+  <text class="texte fort" x="150" y="141">Point</text>
+  <use href="#repere" x="216" y="152"/>
+  <text class="texte" x="280" y="141"><tspan class="fort">Adresse</tspan> : 12 rue des Lilas</text>
+  <text class="texte" x="560" y="141"><tspan class="fort">Nom</tspan> : Gymnase des Lilas</text>
+
+  <!-- Step 1 -->
+  <circle class="numero" cx="47" cy="212" r="17"/><text class="numero-texte" x="47" y="218">1</text>
+  <text class="etape" x="76" y="219">Par le point : on cherche un bâtiment tout près, sans hésitation</text>
+
+  <g transform="translate(30 244)">
+    <rect class="cadre" width="270" height="336" rx="4"/>
+    <text class="texte fort" x="16" y="30">Point dans un bâtiment</text>
+    <rect class="carte" x="16" y="44" width="238" height="140"/>
+    <rect class="batiment" x="85" y="68" width="100" height="92"/><use href="#repere" x="135" y="124"/>
+    <text class="note" x="16" y="208">Le point tombe à l'intérieur</text>
+    <text class="note" x="16" y="229">du contour d'un bâtiment.</text>
+    <rect class="oui" x="16" y="286" width="238" height="34" rx="17"/><text class="oui-texte" x="135" y="309">✓ Trouvé, on s'arrête</text>
+  </g>
+
+  <g transform="translate(315 244)">
+    <rect class="cadre" width="270" height="336" rx="4"/>
+    <text class="texte fort" x="16" y="30">Un bâtiment bien plus près</text>
+    <rect class="carte" x="16" y="44" width="238" height="140"/>
+    <rect class="batiment" x="28" y="78" width="28" height="80"/><rect class="batiment" x="224" y="78" width="22" height="80"/><path class="mesure" d="M56 122 H96 M56 116 V128 M96 116 V128"/><text class="mesure-texte centre" x="76" y="144">5 m</text><path class="mesure" d="M96 122 H224 M96 116 V128 M224 116 V128"/><text class="mesure-texte centre" x="160" y="144">16 m</text><use href="#repere" x="96" y="122"/>
+    <text class="note" x="16" y="208">Le plus proche : 8 m ou moins.</text>
+    <text class="note" x="16" y="229">Le suivant : à 10 m ou plus du</text>
+    <text class="note" x="16" y="250">point et au moins 3 fois plus</text>
+    <text class="note" x="16" y="271">loin (ou aucun autre à 30 m).</text>
+    <rect class="oui" x="16" y="286" width="238" height="34" rx="17"/><text class="oui-texte" x="135" y="309">✓ Trouvé, on s'arrête</text>
+  </g>
+
+  <g transform="translate(600 244)">
+    <rect class="cadre" width="270" height="336" rx="4"/>
+    <text class="texte fort" x="16" y="30">Trop loin, ou on hésite</text>
+    <rect class="carte" x="16" y="44" width="238" height="140"/>
+    <rect class="batiment" x="26" y="78" width="49" height="80"/><rect class="batiment" x="195" y="78" width="49" height="80"/><path class="mesure" d="M75 122 H123 M75 116 V128 M123 116 V128"/><text class="mesure-texte centre" x="99" y="144">6 m</text><path class="mesure" d="M123 122 H195 M123 116 V128 M195 116 V128"/><text class="mesure-texte centre" x="159" y="144">9 m</text><use href="#repere" x="123" y="122"/>
+    <text class="note" x="16" y="208">Le plus proche est à plus de</text>
+    <text class="note" x="16" y="229">8 m, ou le suivant n'est pas</text>
+    <text class="note" x="16" y="250">assez loin : on ne peut pas</text>
+    <text class="note" x="16" y="271">choisir.</text>
+    <rect class="doute" x="16" y="286" width="238" height="34" rx="17"/><text class="doute-texte" x="135" y="309">? Étape suivante</text>
+  </g>
+  <text class="note" x="30" y="606">À cette étape, seuls les bâtiments existants comptent, pas les bâtiments démolis.</text>
+  <path class="fleche" d="M47 622 V656" marker-end="url(#pointe)"/><text class="note fort" x="64" y="644">Sinon, ou si le lieu n'a pas de point</text>
+
+  <!-- Step 2 -->
+  <circle class="numero" cx="47" cy="686" r="17"/><text class="numero-texte" x="47" y="692">2</text>
+  <text class="etape" x="76" y="693">Par l'adresse : on cherche les bâtiments qui la portent</text>
+  <g transform="translate(30 716)">
+    <rect class="carte" width="400" height="200" rx="4"/>
+    <path class="rue" d="M1 172 H399"/>
+    <circle class="rayon" cx="160" cy="99" r="95"/>
+    <rect class="batiment" x="86" y="106" width="46" height="50"/><text class="note fort centre" x="109" y="137">12 ✓</text>
+    <rect class="batiment" x="137" y="106" width="46" height="50"/><text class="note fort centre" x="160" y="137">12 ✓</text>
+    <rect class="batiment" x="188" y="106" width="46" height="50"/><text class="note fort centre" x="211" y="137">14</text>
+    <use href="#repere" x="160" y="99"/>
+    <text class="mesure-texte" x="262" y="40">100 m autour</text><text class="mesure-texte" x="262" y="60">du point</text>
+    <text class="note centre" x="325" y="178">rue des Lilas</text>
+  </g>
+  <text class="texte" x="460" y="736">La base nationale des adresses (BAN) cherche</text>
+    <text class="texte" x="460" y="760">l'adresse et note sa réponse. Il faut une réponse</text>
+    <text class="texte" x="460" y="784">au numéro près, notée 0,8 sur 1 ou plus.</text>
+  <text class="texte" x="460" y="814">On garde <tspan class="fort">tous</tspan> les bâtiments du RNB à cette</text>
+    <text class="texte" x="460" y="838">adresse, à 100 m ou moins du point. Sans</text>
+    <text class="texte" x="460" y="862">point, on cherche dans toute la France.</text>
+  <rect class="oui" x="460" y="882" width="238" height="34" rx="17"/><text class="oui-texte" x="579" y="905">✓ Trouvé, on s'arrête</text>
+  <path class="fleche" d="M47 926 V960" marker-end="url(#pointe)"/><text class="note fort" x="64" y="948">Sinon, ou si le lieu n'a pas d'adresse</text>
+
+  <!-- Step 3 -->
+  <circle class="numero" cx="47" cy="990" r="17"/><text class="numero-texte" x="47" y="996">3</text>
+  <text class="etape" x="76" y="997">Par le nom : on cherche le lieu sur une carte</text>
+  <g transform="translate(30 1020)">
+    <rect class="carte" width="180" height="180" rx="4"/>
+    <rect class="rayon" x="14" y="14" width="152" height="152"/>
+    <path class="mesure" d="M90 100 H166 M166 94 V106"/>
+    <text class="mesure-texte" x="100" y="122">3,5 km</text>
+    <use href="#repere" x="90" y="100"/>
+    <use href="#lieu" x="52" y="66"/>
+    <path class="fleche" d="M188 90 H222" marker-end="url(#pointe)"/>
+    <g transform="translate(230 0)">
+      <rect class="carte" width="180" height="180" rx="4"/>
+      <text class="note centre" x="90" y="30">Gymnase des Lilas</text>
+      <rect class="batiment" x="36" y="56" width="108" height="92"/>
+      <use href="#lieu" x="90" y="116"/>
+    </g>
+  </g>
+  <text class="texte" x="470" y="1034">Sans nom ou sans point, on saute cette étape.</text>
+    <text class="texte" x="470" y="1058">On cherche le nom dans OpenStreetMap, une</text>
+    <text class="texte" x="470" y="1082">carte libre, jusqu'à environ 3,5 km de chaque</text>
+    <text class="texte" x="470" y="1106">côté du point (jusqu'à 5 km outre-mer).</text>
+  <text class="texte" x="470" y="1136">On regarde le premier résultat seulement. Si</text>
+    <text class="texte" x="470" y="1160">c'est un lieu précis, pas une rue ni une ville,</text>
+    <text class="texte" x="470" y="1184">on refait l'étape 1 autour de ce lieu.</text>
+  <rect class="oui" x="470" y="1200" width="238" height="34" rx="17"/><text class="oui-texte" x="589" y="1223">✓ Trouvé, on s'arrête</text>
+  <path class="fleche" d="M47 1210 V1244" marker-end="url(#pointe)"/><text class="note fort" x="64" y="1232">Sinon</text>
+  <rect class="neutre" x="30" y="1252" width="340" height="34" rx="17"/><text class="neutre-texte" x="200" y="1275">Le lieu reste sans identifiant RNB</text>
+  <text class="note" x="400" y="1264">L'équipe du RNB lance cette recherche à la main, une</text>
+    <text class="note" x="400" y="1286">base à la fois, et adapte parfois l'ordre et les réglages.</text>
+
+  <!-- Legend -->
+  <path d="M30 1310 H870" stroke="#dddddd"/>
+  <g transform="translate(30 1348)">
+    <use href="#repere" x="14" y="12"/><text class="note" x="36" y="2">Point de l'autre base</text>
+    <rect class="batiment" x="222" y="-16" width="24" height="24"/><text class="note" x="256" y="2">Bâtiment du RNB</text>
+    <circle class="rayon" cx="430" cy="-4" r="14"/><text class="note" x="454" y="2">Zone de recherche</text>
+    <use href="#lieu" x="640" y="12"/><text class="note" x="662" y="2">Lieu trouvé sur la carte</text>
+  </g>
+</svg>
