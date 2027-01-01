@@ -2,7 +2,7 @@ import csv
 import logging
 import time
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional, TextIO
@@ -131,7 +131,15 @@ def import_ban_addresses(
 
     A row has a reliable BAN ID if its id_ban_adresse is filled and the BAN IDs
     of its city are reliable (see has_city_reliable_ban_ids). Otherwise its BAN
-    ID is ignored. Each row is handled by one of these rules:
+    ID is ignored.
+
+    The rows of an interop key to which the file gives several reliable BAN IDs
+    are skipped ("keys_with_several_ban_ids"): we hold one address by key and can
+    not tell which BAN ID is the right one. The addresses already holding such a
+    key or such a BAN ID are left as is. The missing ones are created by the BAL
+    import, when it links them to a building.
+
+    Each other row is handled by one of these rules:
     - A: an address holds its reliable BAN ID. Its interop key and fields are
       aligned on the row, unless the key is held by another address
       ("ambiguous"). A successful comparison or geocoding not applied yet is
@@ -163,7 +171,8 @@ def import_ban_addresses(
     Returns the department and the counters: the operations done, the rows
     left as is because of a conflict ("ambiguous", "key_lowercase_collision")
     or of a position mismatch ("comparison_failed"), "unchanged" for the rows
-    whose address was already aligned, and "keys_missing_from_file".
+    whose address was already aligned, "keys_with_several_ban_ids" and
+    "keys_missing_from_file".
     """
     dpt = src_params["dpt"]
 
@@ -188,6 +197,8 @@ def import_ban_addresses(
         reader = csv.DictReader(f, delimiter=";")
         batch = []
         for row in reader:
+            if row["id"].upper() in scan.keys_with_several_ban_ids:
+                continue
             batch.append(row)
             if len(batch) >= batch_size:
                 importer.import_batch(batch)
@@ -200,6 +211,7 @@ def import_ban_addresses(
     stats = {
         "dpt": dpt,
         **importer.stats,
+        "keys_with_several_ban_ids": len(scan.keys_with_several_ban_ids),
         "keys_missing_from_file": _log_keys_missing_from_file(dpt, scan.upper_keys),
     }
     logger.info(f"[{dpt}] BAN import done: {stats}")
@@ -213,6 +225,9 @@ class _BanFileScan:
     ban_ids: set[str]
     # All the interop keys of the file, uppercased
     upper_keys: set[str]
+    # The interop keys to which the file gives several reliable BAN IDs,
+    # uppercased
+    keys_with_several_ban_ids: set[str]
 
 
 def _scan_ban_file(f: TextIO, reliable_cities: dict) -> _BanFileScan:
@@ -248,7 +263,19 @@ def _scan_ban_file(f: TextIO, reliable_cities: dict) -> _BanFileScan:
             f"Reliable BAN IDs on several rows of the BAN file: {details}"
         )
 
-    return _BanFileScan(rows_count=rows_count, ban_ids=ban_ids, upper_keys=upper_keys)
+    # Each reliable BAN ID is on a single row (checked above)
+    ban_ids_count_by_key = Counter(
+        keys[0].upper() for keys in reliable_ban_ids_keys.values()
+    )
+
+    return _BanFileScan(
+        rows_count=rows_count,
+        ban_ids=ban_ids,
+        upper_keys=upper_keys,
+        keys_with_several_ban_ids={
+            key for key, count in ban_ids_count_by_key.items() if count > 1
+        },
+    )
 
 
 def _check_file_not_truncated(dpt: str, rows_count: int) -> None:

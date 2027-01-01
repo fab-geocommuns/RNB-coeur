@@ -159,6 +159,7 @@ class ImportBanIdsTestCase(TestCase):
             "fields_updated": 0,
             "comparison_failed": 0,
             "ambiguous": 0,
+            "keys_with_several_ban_ids": 0,
             "keys_missing_from_file": 0,
             "unchanged": 0,
         }
@@ -659,6 +660,143 @@ class FoundByKeyTest(ImportBanIdsTestCase):
         self.assertCounters(first, created_without_ban_id=1)
         self.assertCounters(second, ban_id_set=1)
         self.assertEqual(str(Address.objects.get().ban_id), BAN_ID_1)
+
+
+class KeyWithSeveralBanIdsTest(ImportBanIdsTestCase):
+    """The BAN file gives several BAN IDs to an interop key: its rows are
+    skipped."""
+
+    def test_unknown_key_not_created(self):
+        """
+        Input: an unknown key on two rows of a reliable city, with BAN IDs 1 and
+        2; another key on a single row, with BAN ID 3.
+        Expected: only the second key is created, with BAN ID 3;
+        keys_with_several_ban_ids is 1.
+        """
+        result = self._import(
+            [
+                ban_row("04001_a_00001", BAN_ID_1),
+                ban_row("04001_a_00001", BAN_ID_2, lat=LAT_30M),
+                ban_row("04001_a_00002", BAN_ID_3, numero="2"),
+            ]
+        )
+
+        self.assertCounters(result, created_with_ban_id=1, keys_with_several_ban_ids=1)
+        address = Address.objects.get()
+        self.assertEqual(address.cle_interop, "04001_a_00002")
+        self.assertEqual(str(address.ban_id), BAN_ID_3)
+
+    def test_rows_in_two_batches_and_two_cases(self):
+        """
+        Input: an address without BAN ID; its key on two rows, in lowercase with
+        BAN ID 1 and in uppercase with BAN ID 2, with batches of one row.
+        Expected: both rows are skipped, the address gets no BAN ID.
+        """
+        address = self._address("04001_a_00001")
+
+        result = self._import(
+            [
+                ban_row("04001_a_00001", BAN_ID_1),
+                ban_row("04001_A_00001", BAN_ID_2),
+            ],
+            batch_size=1,
+        )
+
+        self.assertCounters(result, keys_with_several_ban_ids=1)
+        address.refresh_from_db()
+        self.assertIsNone(address.ban_id)
+
+    def test_address_holding_the_key_left_as_is(self):
+        """
+        Input: an address holding BAN ID 1 (one of the file, then one absent
+        from it), its key on two rows with BAN IDs 1 and 2 (then 2 and 3) and
+        another street name.
+        Expected: the address keeps its BAN ID and its fields.
+        """
+        for file_ban_ids in [(BAN_ID_1, BAN_ID_2), (BAN_ID_2, BAN_ID_3)]:
+            with self.subTest(file_ban_ids=file_ban_ids):
+                Address.objects.all().delete()
+                address = self._address("04001_a_00001", BAN_ID_1)
+
+                result = self._import(
+                    [
+                        ban_row("04001_a_00001", ban_id, street="Rue Neuve")
+                        for ban_id in file_ban_ids
+                    ]
+                )
+
+                self.assertCounters(result, keys_with_several_ban_ids=1)
+                address.refresh_from_db()
+                self.assertEqual(str(address.ban_id), BAN_ID_1)
+                self.assertEqual(address.street, "Impasse de la Treille")
+
+    def test_address_holding_a_ban_id_under_its_old_key_left_as_is(self):
+        """
+        Input: an address holding BAN ID 1 under a key absent from the file,
+        which gives BAN IDs 1 and 2 to a new key. The row of BAN ID 1 is first or
+        last.
+        Expected: the address keeps its key and its BAN ID, no address is created
+        for the new key.
+        """
+        for file_ban_ids in [(BAN_ID_1, BAN_ID_2), (BAN_ID_2, BAN_ID_1)]:
+            with self.subTest(file_ban_ids=file_ban_ids):
+                Address.objects.all().delete()
+                self._address("04001_a_00001", BAN_ID_1)
+
+                result = self._import(
+                    [ban_row("04001_b_00001", ban_id) for ban_id in file_ban_ids]
+                )
+
+                self.assertCounters(
+                    result, keys_with_several_ban_ids=1, keys_missing_from_file=1
+                )
+                address = Address.objects.get()
+                self.assertEqual(address.cle_interop, "04001_a_00001")
+                self.assertEqual(str(address.ban_id), BAN_ID_1)
+
+    def test_address_with_the_ban_id_of_another_key_renamed(self):
+        """
+        Input: an address holding key 1 and BAN ID 3. The file gives BAN IDs 1
+        and 2 to key 1, and BAN ID 3 to key 2.
+        Expected: the address takes key 2 (rule A); no address is created for
+        key 1.
+        """
+        self._address("04001_a_00001", BAN_ID_3)
+
+        result = self._import(
+            [
+                ban_row("04001_a_00001", BAN_ID_1),
+                ban_row("04001_a_00001", BAN_ID_2),
+                ban_row("04001_a_00002", BAN_ID_3),
+            ]
+        )
+
+        self.assertCounters(result, key_renamed=1, keys_with_several_ban_ids=1)
+        address = Address.objects.get()
+        self.assertEqual(address.cle_interop, "04001_a_00002")
+        self.assertEqual(str(address.ban_id), BAN_ID_3)
+
+    def test_not_reliable_city(self):
+        """
+        Input: an address of a not reliable city holding BAN ID 1, its key on
+        two rows with BAN IDs 1 and 2.
+        Expected: the BAN IDs of the file are ignored, the address is unchanged
+        and the key is not counted.
+        """
+        address = self._address(
+            "04002_a_00001", BAN_ID_1, city_insee_code=UNRELIABLE_INSEE
+        )
+
+        result = self._import(
+            [
+                ban_row("04002_a_00001", BAN_ID_1, insee=UNRELIABLE_INSEE),
+                ban_row("04002_a_00001", BAN_ID_2, insee=UNRELIABLE_INSEE),
+            ]
+        )
+
+        self.assertCounters(result, unchanged=2)
+        address.refresh_from_db()
+        self.assertEqual(str(address.ban_id), BAN_ID_1)
 
 
 class FileChecksTest(ImportBanIdsTestCase):
