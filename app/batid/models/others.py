@@ -372,10 +372,11 @@ class BuildingImport(models.Model):
     departement = models.CharField(max_length=3, null=True)
     created_at = models.DateTimeField(auto_now_add=True, null=True)
     updated_at = models.DateTimeField(auto_now=True)
-    # number of candidates created by the import
+    # candidates read by the import, new or reused, twice if in two department files
     candidate_created_count = models.IntegerField(null=True)
     # what happened to the candidates
     building_created_count = models.IntegerField(null=True)
+    # before 2024-11-13, also counts the matched buildings that were not modified
     building_updated_count = models.IntegerField(null=True)
     building_refused_count = models.IntegerField(null=True)
 

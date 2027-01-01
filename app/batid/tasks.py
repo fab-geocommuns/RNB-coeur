@@ -13,6 +13,7 @@ from batid.services.api_request_log import delete_expired_api_request_logs
 from batid.services.brevo import RETRYABLE_ERRORS
 from batid.services.building import export_city as export_city_job
 from batid.services.candidate import Inspector, vacuum_analyze_candidates_if_needed
+from batid.services.candidate_stock import settle_previous_imports
 from batid.services.data_fix.remove_light_buildings import (
     list_light_buildings_france as list_light_buildings_france_job,
 )
@@ -153,6 +154,8 @@ def queue_full_bdtopo_import(
     released_before: Optional[str] = None,
 ):
 
+    settle_previous_imports()
+
     # Get list of dpts
     dpts = bdtopo_dpts_list(dpt_start, dpt_end)  # type: ignore[arg-type]
 
@@ -185,7 +188,7 @@ def report_bdtopo_import(
     details = [
         ("Millésime", iso_to_french_date(release_date)),
         ("Départements traités", str(len(skipped_counts))),
-        ("Candidats créés", str(bdtopo_created_candidates(bulk_launch_uuid))),
+        ("Candidats proposés", str(bdtopo_created_candidates(bulk_launch_uuid))),
         ("Bâtiments sautés", str(sum(skipped_counts))),
     ]
     if empty_departments := bdtopo_empty_departments(bulk_launch_uuid):

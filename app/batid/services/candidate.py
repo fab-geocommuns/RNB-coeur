@@ -249,7 +249,7 @@ class Inspector:
                 self.candidate.source,
                 self.candidate.source_version,
                 self.candidate.source_id,
-                self.candidate.created_at.isoformat(),
+                self.candidate.inspected_at.isoformat(),
             )
 
         # ##
@@ -354,6 +354,9 @@ def shape_family(shape: GEOSGeometry):
 
 
 def create_building_from_candidate(c: Candidate) -> Building:
+    if c.inspected_at is None:
+        raise ValueError(f"candidate {c.pk} has not been inspected")
+
     b = Building.create_new(
         user=get_RNB_team_user(),
         event_origin=c.created_by,
@@ -365,7 +368,7 @@ def create_building_from_candidate(c: Candidate) -> Building:
                 "source": c.source,
                 "source_version": c.source_version,
                 "id": c.source_id,
-                "created_at": c.created_at.isoformat(),
+                "created_at": c.inspected_at.isoformat(),
             }
         ],
     )

@@ -6,11 +6,11 @@ from datetime import date, datetime, timezone
 from typing import Optional
 
 import fiona
-from batid.models import Building, BuildingImport, Candidate
+from batid.models import Building, BuildingImport
 from batid.services.administrative_areas import dpts_list
 from batid.services.imports import building_import_history
+from batid.services.imports.candidate_merge import merge_bdtopo_candidates
 from batid.services.source import BufferToCopy, Source
-from batid.utils.db import copy_from_file
 from batid.utils.geo import drop_z, fix_nested_shells
 from celery import Signature, chain, chord
 from django.contrib.gis.geos import GEOSGeometry
@@ -45,7 +45,7 @@ def create_bdtopo_full_import_tasks(dpt_list: list, release_date: str) -> chord:
 
 
 def bdtopo_created_candidates(bulk_launch_uuid: str) -> int:
-    """Candidates created by a BD Topo launch, counted once per department even when
+    """Candidates proposed by a BD Topo launch, counted once per department even when
     a department was replayed."""
     return (
         BuildingImport.objects.filter(
@@ -202,13 +202,7 @@ def _copy_candidates(
         timeout = 5 * 3600 * 1000  # 5 hours in milliseconds
         cursor.execute(f"SET statement_timeout = {timeout};")
 
-        copy_from_file(
-            cursor=cursor,
-            file=file,
-            table=Candidate._meta.db_table,
-            columns=columns,
-            sep=";",
-        )
+    merge_bdtopo_candidates(file=file, columns=columns)
 
     building_import_history.increment_created_candidates(
         building_import, candidates_count
