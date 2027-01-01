@@ -7,7 +7,7 @@ package-mode = false
 
 [tool.poetry.dependencies]
 python = "3.14.11"
-boto3 = "~1.44.23"
+boto3 = "~1.45.9"
 Django = "~6.1.4"
 drf-api-tracking = "~1.8.4"
 flower = "~2.2.0"
@@ -22,9 +22,9 @@ nanoid = "~2.0.0"
 whitenoise = "~6.12.0"
 watchdog = {extras = ["watchmedo"], version = "~7.1.1"}
 celery = "~5.7.0"
-py7zr = "~1.1.4"
+py7zr = "~1.1.5"
 ijson = "~3.6.0"
-redis = "~8.2.0"
+redis = "~8.2.1"
 gunicorn = "~27.0.1"
 requests = "~2.34.2"
 pandas = "~3.1.2"
@@ -35,10 +35,10 @@ geopandas = "^1.2.1"
 openapi-spec-validator = "^0.9.0"
 django-jsoneditor = "^0.2.4"
 django-taggit = "^7.0.0"
-rapidfuzz = "^3.14.7"
-authlib = "~1.9"
+rapidfuzz = "^4.0.1"
+authlib = "~1.10"
 django-otp = {version = "~1.8.1", extras = ["segno"]}
-altcha = "~2.5.0"
+altcha = "~2.6.0"
 
 [tool.poetry.group.dev.dependencies]
 moto = "^5.2.7"
