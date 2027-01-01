@@ -32,9 +32,12 @@ class ReleaseDate(TransactionTestCase):
 
 
 class QueueFullImportMessage(SimpleTestCase):
+    @mock.patch("batid.tasks.settle_previous_imports")
     @mock.patch("batid.tasks.create_bdtopo_full_import_tasks")
     @mock.patch("batid.tasks.notify_tech")
-    def test_bdtopo_message_shows_picked_release(self, notify_mock, create_mock):
+    def test_bdtopo_message_shows_picked_release(
+        self, notify_mock, create_mock, _settle_mock
+    ):
         """
         Input: queue_full_bdtopo_import for departement "01" with
         released_before="2026-10-01".
@@ -91,7 +94,7 @@ class ReportBDTopoImport(TestCase):
             details=[
                 ("Millésime", "15/09/2026"),
                 ("Départements traités", "3"),
-                ("Candidats créés", "15"),
+                ("Candidats proposés", "15"),
                 ("Bâtiments sautés", "5"),
                 ("À faire", "python manage.py inspect_candidates"),
             ],

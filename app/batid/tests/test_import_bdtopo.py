@@ -129,7 +129,7 @@ class ImportBDTopoGeopackage(TransactionTestCase):
         """
         Input: the fixture converted twice with the same bulk launch uuid (a Celery
         replay), then once with another uuid.
-        Expected: 4 candidates and a single import row after the replay, 8
+        Expected: 4 candidates and a single import row after the replay, the same 4
         candidates after the new launch.
         """
         sourceFindMock.return_value = helpers.fixture_path("bdtopo_for_test.gpkg")
@@ -143,7 +143,7 @@ class ImportBDTopoGeopackage(TransactionTestCase):
         self.assertEqual(building_import.candidate_created_count, 4)
 
         create_candidate_from_bdtopo(src_params, "7a1b2c3d-4e5f-4061-8293-a4b5c6d7e8f9")
-        self.assertEqual(Candidate.objects.count(), 8)
+        self.assertEqual(Candidate.objects.count(), 4)
 
     @patch(
         "batid.services.imports.import_bdtopo._known_bdtopo_id",
