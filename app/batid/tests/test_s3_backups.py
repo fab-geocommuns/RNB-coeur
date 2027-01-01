@@ -1,9 +1,13 @@
+import os
 from unittest.mock import patch
 
-from batid.services.s3_backup.backup_task import upload_to_s3
+import boto3
+from batid.services.s3_backup.backup_task import remove_older_backups, upload_to_s3
 from batid.services.tchap import Code, TchapLevel
 from batid.tasks import backup_to_s3
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
+from freezegun import freeze_time
+from moto import mock_aws
 
 SUCCESS_KWARGS = {
     "level": TchapLevel.SUCCESS,
@@ -11,6 +15,38 @@ SUCCESS_KWARGS = {
     "details": [("Nom", Code("rnb_backup_test")), ("Taille", "72,35 Go")],
 }
 BACKUP_SIZE = 72_350_000_000
+
+
+class TestRemoveOlderBackups(SimpleTestCase):
+    @mock_aws
+    @patch.dict(
+        os.environ,
+        {
+            "S3_BACKUP_ACCESS_KEY_ID": "test",
+            "S3_BACKUP_SECRET_ACCESS_KEY": "test",
+            "S3_BACKUP_ENDPOINT_URL": "https://s3.us-east-1.amazonaws.com",
+            "S3_BACKUP_REGION_NAME": "us-east-1",
+            "S3_BACKUP_BUCKET_NAME": "rnb-backup",
+        },
+    )
+    def test_only_old_database_backups_are_deleted(self):
+        """
+        Input: a database backup, a candidate archive and another object, all 32 days
+        old, and a database backup of the day.
+        Expected: only the old database backup is deleted.
+        """
+        s3 = boto3.client("s3", region_name="us-east-1")
+        s3.create_bucket(Bucket="rnb-backup")
+        with freeze_time("2027-01-05"):
+            for key in ("rnb_backup_x", "archives/batid_candidate/y", "other"):
+                s3.put_object(Bucket="rnb-backup", Key=key, Body=b"content")
+
+        with freeze_time("2027-02-06"):
+            s3.put_object(Bucket="rnb-backup", Key="rnb_backup_z", Body=b"content")
+            remove_older_backups()
+
+        keys = [o["Key"] for o in s3.list_objects_v2(Bucket="rnb-backup")["Contents"]]
+        self.assertEqual(keys, ["archives/batid_candidate/y", "other", "rnb_backup_z"])
 
 
 class TestS3Backups(TestCase):
@@ -182,7 +218,7 @@ class TestS3Backups(TestCase):
         self.assertEqual(result.state, "FAILURE")
         remove_mock.assert_not_called()
         service_notify_mock.assert_not_called()
-        error = "Backup rnb_backup_test is too small: 1000 bytes, minimum 50000000000"
+        error = "Backup rnb_backup_test is too small: 1000 bytes, minimum 35000000000"
         receiver_notify_mock.assert_called_once_with(
             level=TchapLevel.FAILURE,
             title="Échec de la tâche",

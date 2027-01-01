@@ -9,8 +9,12 @@ import requests
 from batid.services.tchap import Code, TchapLevel, notify_tech
 from botocore.config import Config  # type: ignore[import-untyped]
 
-# Prod backups are about 72 GB: one under this floor is a failed backup
-BACKUP_MIN_SIZE_BYTES = 50 * 10**9
+# The bucket also holds archives, never rotated: only the objects with this prefix are
+BACKUP_PREFIX = "rnb_backup_"
+
+# Prod backups weigh an estimated 51 GB without the old accepted candidates: one under
+# this floor is a failed backup
+BACKUP_MIN_SIZE_BYTES = 35 * 10**9
 
 
 # main function to be called by the cron job
@@ -98,7 +102,7 @@ def create_scaleway_db_backup():
     SCALEWAY_INSTANCE_ID = os.environ.get("SCALEWAY_INSTANCE_ID")
     SCALEWAY_REGION = os.environ.get("SCALEWAY_REGION")
 
-    backup_name = f"rnb_backup_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}"
+    backup_name = f"{BACKUP_PREFIX}{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}"
 
     # RFC 3339 formatted datetime in a week
     expires_at = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
@@ -225,7 +229,7 @@ def remove_older_backups():
     now = datetime.now(timezone.utc)
     one_month_ago = now - timedelta(days=30)
 
-    for obj in bucket.objects.all():
+    for obj in bucket.objects.filter(Prefix=BACKUP_PREFIX):
         if obj.last_modified < one_month_ago:
             logging.info(f"S3 external backup, deleting older backup {obj.key}")
             obj.delete()
