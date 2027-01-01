@@ -968,7 +968,12 @@ class Building(BuildingAbstract):
             ),
             # not redundant with batid_building_active_status: without it, listing the demolished buildings can time out
             models.Index(fields=("status",), name="bdg_status_idx"),
-            GinIndex(fields=("ext_ids",), name="bdg_ext_ids_idx", fastupdate=False),
+            GinIndex(
+                fields=["ext_ids"],
+                name="bdg_ext_ids_path_idx",
+                opclasses=["jsonb_path_ops"],
+                fastupdate=False,
+            ),
             # lower is used to create an index on the start of the time range
             Index(Lower("sys_period"), name="bdg_sys_period_start_idx"),
             GinIndex(
